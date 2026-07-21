@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { useKitchen } from "../lib/KitchenContext";
+import { useToast } from "../lib/ToastContext";
 import { listMembers, updateKitchenName, updateMember } from "../lib/data";
 import type { Member, UnitPref } from "../lib/types";
 
@@ -16,6 +17,7 @@ export function SettingsPage() {
     refresh,
   } = useKitchen();
 
+  const toast = useToast();
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +51,7 @@ export function SettingsPage() {
     try {
       await updateKitchenName(activeKitchenId, kitchenName.trim());
       await refresh(); // updates the header + switcher label
+      toast("Kitchen renamed");
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
     } finally {

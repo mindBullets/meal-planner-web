@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
+import { useToast } from "../lib/ToastContext";
 import {
   createManagedMember,
   deleteMember,
@@ -163,6 +164,7 @@ function MemberRow({
 
 export function MembersPage() {
   const { activeKitchenId, activeMemberId, activeKitchenName } = useKitchen();
+  const toast = useToast();
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -204,6 +206,7 @@ export function MembersPage() {
       setNewName("");
       setNewRole("child");
       setNewPortion(1);
+      toast("Member added");
       await refresh();
     } catch (e) {
       setError((e as Error)?.message ?? String(e));

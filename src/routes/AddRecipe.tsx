@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
+import { useToast } from "../lib/ToastContext";
 import { insertRecipe, type NewRecipeIngredient } from "../lib/data";
 import type { ImportDraft } from "../lib/functions";
 import {
@@ -91,6 +92,7 @@ function rowsFromDraft(draft: ImportDraft): IngRow[] {
 
 export function AddRecipePage() {
   const { activeKitchenId } = useKitchen();
+  const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const draft =
@@ -190,6 +192,7 @@ export function AddRecipePage() {
         ingredients,
         steps,
       });
+      toast(draft ? "Recipe imported" : "Recipe saved");
       navigate(`/recipes/${id}`, { replace: true });
     } catch (e) {
       setError((e as Error)?.message ?? String(e));

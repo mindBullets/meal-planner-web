@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
+import { useToast } from "../lib/ToastContext";
 import { createInvite, deleteInvite, type Invite, listInvites } from "../lib/data";
 import type { MemberRole } from "../lib/types";
 
@@ -13,6 +14,7 @@ function daysLeft(iso: string): string {
 
 export function InvitePage() {
   const { activeKitchenId, activeKitchenName } = useKitchen();
+  const toast = useToast();
   const [invites, setInvites] = useState<Invite[]>([]);
   const [role, setRole] = useState<MemberRole>("adult");
   const [loading, setLoading] = useState(true);
@@ -43,6 +45,7 @@ export function InvitePage() {
     try {
       await createInvite(activeKitchenId, role);
       await refresh();
+      toast("Invite created");
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
     } finally {

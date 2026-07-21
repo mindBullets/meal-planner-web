@@ -7,6 +7,7 @@ import {
   logWeight,
   type WeightEntry,
 } from "../lib/data";
+import { useToast } from "../lib/ToastContext";
 import type { Member } from "../lib/types";
 
 const LB_G = 453.59237;
@@ -38,6 +39,7 @@ function prettyDate(iso: string): string {
 
 export function WeightLogPage() {
   const { memberId } = useParams();
+  const toast = useToast();
   const [member, setMember] = useState<Member | null>(null);
   const [entries, setEntries] = useState<WeightEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,6 +80,7 @@ export function WeightLogPage() {
     try {
       await logWeight(memberId, todayLocalISO(), toGrams(w, unitFor(member)));
       setWeight("");
+      toast("Weight logged");
       await refresh();
     } catch (e) {
       setError((e as Error)?.message ?? String(e));

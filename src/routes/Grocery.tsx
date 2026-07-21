@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
+import { useToast } from "../lib/ToastContext";
 import { listMembers, readWeekPlan, saveGroceryList } from "../lib/data";
 import { comingFridayUTC, weekLabel } from "../lib/week";
 import {
@@ -23,6 +24,7 @@ function lineKey(l: GroceryLineItem): string {
 
 export function GroceryPage() {
   const { activeKitchenId, activeMemberId } = useKitchen();
+  const toast = useToast();
   const weekOf = comingFridayUTC();
 
   const [items, setItems] = useState<GroceryLineItem[] | null>(null);
@@ -100,6 +102,7 @@ export function GroceryPage() {
     try {
       await saveGroceryList(activeKitchenId, weekOf, items);
       setDirty(false);
+      toast("Grocery list saved");
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
     } finally {

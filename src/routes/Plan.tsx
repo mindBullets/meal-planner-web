@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
+import { useToast } from "../lib/ToastContext";
 import { approvePlan, listMembers, readWeekPlan } from "../lib/data";
 import { editPlan, generatePlan } from "../lib/functions";
 import { comingFridayUTC, weekLabel } from "../lib/week";
@@ -19,6 +20,7 @@ function kcalOf(m: Macros): string {
 
 export function PlanPage() {
   const { activeKitchenId } = useKitchen();
+  const toast = useToast();
   const weekOf = comingFridayUTC();
 
   const [plan, setPlan] = useState<WeeklyPlan | null>(null);
@@ -95,6 +97,7 @@ export function PlanPage() {
     try {
       await approvePlan(activeKitchenId, weekOf);
       setPlan({ ...plan, status: "approved" });
+      toast("Plan approved");
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
     } finally {
