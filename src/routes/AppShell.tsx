@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { useKitchen } from "../lib/KitchenContext";
@@ -33,7 +34,9 @@ export function AppShell() {
       </header>
       {/* Remount page content when switching kitchens so per-kitchen state can't leak. */}
       <main className="content" key={activeKitchenId ?? "none"}>
-        <Outlet />
+        <Suspense fallback={<div className="muted">Loading…</div>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

@@ -1,61 +1,97 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Login } from "./routes/Login";
-import { Onboarding } from "./routes/Onboarding";
 import { AppShell } from "./routes/AppShell";
-import { RequireAuth, RequireKitchen } from "./routes/guards";
-import { PlanPage } from "./routes/Plan";
-import { SwapRecipePage } from "./routes/SwapRecipe";
-import { GroceryPage } from "./routes/Grocery";
-import { RecipesPage } from "./routes/Recipes";
-import { AddRecipePage } from "./routes/AddRecipe";
-import { ImportRecipePage } from "./routes/ImportRecipe";
-import { RecipeDetailPage } from "./routes/RecipeDetail";
-import { SettingsPage } from "./routes/Settings";
-import { InvitePage } from "./routes/Invite";
-import { JoinKitchenPage } from "./routes/JoinKitchen";
-import { MembersPage } from "./routes/Members";
-import { MemberPreferencesPage } from "./routes/MemberPreferences";
-import { MemberMacrosPage } from "./routes/MemberMacros";
+import { RequireAuth, RequireKitchen, Splash } from "./routes/guards";
+
+// Route pages are code-split so the initial load stays small; each chunk loads
+// on first navigation. Named exports are adapted to the default React.lazy wants.
+const Onboarding = lazy(() =>
+  import("./routes/Onboarding").then((m) => ({ default: m.Onboarding }))
+);
+const PlanPage = lazy(() =>
+  import("./routes/Plan").then((m) => ({ default: m.PlanPage }))
+);
+const SwapRecipePage = lazy(() =>
+  import("./routes/SwapRecipe").then((m) => ({ default: m.SwapRecipePage }))
+);
+const GroceryPage = lazy(() =>
+  import("./routes/Grocery").then((m) => ({ default: m.GroceryPage }))
+);
+const RecipesPage = lazy(() =>
+  import("./routes/Recipes").then((m) => ({ default: m.RecipesPage }))
+);
+const AddRecipePage = lazy(() =>
+  import("./routes/AddRecipe").then((m) => ({ default: m.AddRecipePage }))
+);
+const ImportRecipePage = lazy(() =>
+  import("./routes/ImportRecipe").then((m) => ({ default: m.ImportRecipePage }))
+);
+const RecipeDetailPage = lazy(() =>
+  import("./routes/RecipeDetail").then((m) => ({ default: m.RecipeDetailPage }))
+);
+const SettingsPage = lazy(() =>
+  import("./routes/Settings").then((m) => ({ default: m.SettingsPage }))
+);
+const InvitePage = lazy(() =>
+  import("./routes/Invite").then((m) => ({ default: m.InvitePage }))
+);
+const JoinKitchenPage = lazy(() =>
+  import("./routes/JoinKitchen").then((m) => ({ default: m.JoinKitchenPage }))
+);
+const MembersPage = lazy(() =>
+  import("./routes/Members").then((m) => ({ default: m.MembersPage }))
+);
+const MemberPreferencesPage = lazy(() =>
+  import("./routes/MemberPreferences").then((m) => ({
+    default: m.MemberPreferencesPage,
+  }))
+);
+const MemberMacrosPage = lazy(() =>
+  import("./routes/MemberMacros").then((m) => ({ default: m.MemberMacrosPage }))
+);
 
 export function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/login" element={<Login />} />
+      <Suspense fallback={<Splash />}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
 
-        {/* Signed in, kitchen not required. */}
-        <Route element={<RequireAuth />}>
-          <Route path="/onboarding" element={<Onboarding />} />
-        </Route>
-
-        {/* Signed in + at least one kitchen. */}
-        <Route element={<RequireKitchen />}>
-          <Route element={<AppShell />}>
-            <Route path="/" element={<Navigate to="/plan" replace />} />
-            <Route path="/plan" element={<PlanPage />} />
-            <Route path="/plan/grocery" element={<GroceryPage />} />
-            <Route path="/plan/:slot/swap" element={<SwapRecipePage />} />
-            <Route path="/recipes" element={<RecipesPage />} />
-            <Route path="/recipes/new" element={<AddRecipePage />} />
-            <Route path="/recipes/import" element={<ImportRecipePage />} />
-            <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/settings/members" element={<MembersPage />} />
-            <Route
-              path="/settings/members/:memberId"
-              element={<MemberPreferencesPage />}
-            />
-            <Route
-              path="/settings/members/:memberId/macros"
-              element={<MemberMacrosPage />}
-            />
-            <Route path="/settings/invite" element={<InvitePage />} />
-            <Route path="/settings/join" element={<JoinKitchenPage />} />
+          {/* Signed in, kitchen not required. */}
+          <Route element={<RequireAuth />}>
+            <Route path="/onboarding" element={<Onboarding />} />
           </Route>
-        </Route>
 
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          {/* Signed in + at least one kitchen. */}
+          <Route element={<RequireKitchen />}>
+            <Route element={<AppShell />}>
+              <Route path="/" element={<Navigate to="/plan" replace />} />
+              <Route path="/plan" element={<PlanPage />} />
+              <Route path="/plan/grocery" element={<GroceryPage />} />
+              <Route path="/plan/:slot/swap" element={<SwapRecipePage />} />
+              <Route path="/recipes" element={<RecipesPage />} />
+              <Route path="/recipes/new" element={<AddRecipePage />} />
+              <Route path="/recipes/import" element={<ImportRecipePage />} />
+              <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/settings/members" element={<MembersPage />} />
+              <Route
+                path="/settings/members/:memberId"
+                element={<MemberPreferencesPage />}
+              />
+              <Route
+                path="/settings/members/:memberId/macros"
+                element={<MemberMacrosPage />}
+              />
+              <Route path="/settings/invite" element={<InvitePage />} />
+              <Route path="/settings/join" element={<JoinKitchenPage />} />
+            </Route>
+          </Route>
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }
