@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
+import { useConfirm } from "../lib/ConfirmContext";
 import {
   createManagedMember,
   deleteMember,
@@ -36,6 +37,7 @@ function MemberRow({
   const [portion, setPortion] = useState(member.eater_factor ?? 1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   const flexible = member.plan_mode === "flexible";
 
@@ -62,7 +64,13 @@ function MemberRow({
   }
 
   async function remove() {
-    if (!confirm(`Remove ${member.name} from the kitchen?`)) return;
+    const ok = await confirm({
+      title: "Remove member",
+      message: `Remove ${member.name} from the kitchen?`,
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {

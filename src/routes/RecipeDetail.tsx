@@ -7,6 +7,7 @@ import {
   setRecipeFavorite,
 } from "../lib/data";
 import { verifyRecipe } from "../lib/functions";
+import { useConfirm } from "../lib/ConfirmContext";
 import { displayMeasure, type UnitSystem } from "../lib/units";
 import { type AccuracyStatus, type Macros, SLOT_LABEL } from "../lib/types";
 import { SkeletonRows } from "../components/Skeleton";
@@ -20,6 +21,7 @@ const ACCURACY_LABEL: Record<AccuracyStatus, string> = {
 export function RecipeDetailPage() {
   const { recipeId } = useParams();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [detail, setDetail] = useState<RecipeDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -83,9 +85,13 @@ export function RecipeDetailPage() {
 
   async function removeRecipe() {
     if (!detail) return;
-    if (!confirm(`Delete "${detail.recipe.title}"? This can't be undone.`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: "Delete recipe",
+      message: `Delete "${detail.recipe.title}"? This can't be undone.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {

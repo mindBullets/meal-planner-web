@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
+import { useConfirm } from "../lib/ConfirmContext";
 import { approvePlan, listMembers, readWeekPlan } from "../lib/data";
 import { editPlan, generatePlan } from "../lib/functions";
 import { comingFridayUTC, weekLabel } from "../lib/week";
@@ -22,6 +23,7 @@ function kcalOf(m: Macros): string {
 export function PlanPage() {
   const { activeKitchenId } = useKitchen();
   const toast = useToast();
+  const confirm = useConfirm();
   const weekOf = comingFridayUTC();
 
   const [plan, setPlan] = useState<WeeklyPlan | null>(null);
@@ -107,13 +109,13 @@ export function PlanPage() {
   }
 
   async function regenerate() {
-    if (
-      !confirm(
+    const ok = await confirm({
+      title: "Regenerate plan",
+      message:
         "Regenerate this week's plan? Any manual swaps this week will be replaced.",
-      )
-    ) {
-      return;
-    }
+      confirmLabel: "Regenerate",
+    });
+    if (!ok) return;
     await runGenerate();
   }
 
