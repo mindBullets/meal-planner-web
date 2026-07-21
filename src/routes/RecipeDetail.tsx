@@ -9,6 +9,7 @@ import {
 import { verifyRecipe } from "../lib/functions";
 import { displayMeasure, type UnitSystem } from "../lib/units";
 import { type AccuracyStatus, type Macros, SLOT_LABEL } from "../lib/types";
+import { SkeletonRows } from "../components/Skeleton";
 
 const ACCURACY_LABEL: Record<AccuracyStatus, string> = {
   verified: "USDA-verified",
@@ -96,7 +97,13 @@ export function RecipeDetailPage() {
     }
   }
 
-  if (loading) return <div className="page"><p className="muted">Loading…</p></div>;
+  if (loading) {
+    return (
+      <div className="page">
+        <SkeletonRows count={5} />
+      </div>
+    );
+  }
   if (error && !detail) {
     return <div className="page"><p className="error">{error}</p></div>;
   }

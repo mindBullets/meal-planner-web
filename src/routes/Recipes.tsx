@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { listRecipes } from "../lib/data";
 import { type Recipe, SLOT_LABEL } from "../lib/types";
+import { SkeletonRows } from "../components/Skeleton";
 
 export function RecipesPage() {
   const { activeKitchenId } = useKitchen();
@@ -43,7 +44,7 @@ export function RecipesPage() {
       </div>
 
       {loading
-        ? <p className="muted">Loading…</p>
+        ? <SkeletonRows count={6} />
         : error
         ? <p className="error">{error}</p>
         : recipes.length === 0

@@ -5,6 +5,7 @@ import { useToast } from "../lib/ToastContext";
 import { approvePlan, listMembers, readWeekPlan } from "../lib/data";
 import { editPlan, generatePlan } from "../lib/functions";
 import { comingFridayUTC, weekLabel } from "../lib/week";
+import { SkeletonRows } from "../components/Skeleton";
 import {
   ALL_SLOTS,
   type Macros,
@@ -143,12 +144,16 @@ export function PlanPage() {
     return (
       <div className="page">
         <h1>This week</h1>
-        <div className="empty">
-          <p>{generating ? "Generating your plan…" : "Loading…"}</p>
-          {generating && (
-            <p className="muted">Matching recipes to each person's targets.</p>
-          )}
-        </div>
+        {generating
+          ? (
+            <div className="empty">
+              <p>Generating your plan…</p>
+              <p className="muted">
+                Matching recipes to each person's targets.
+              </p>
+            </div>
+          )
+          : <SkeletonRows count={5} height={72} />}
       </div>
     );
   }

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
 import { listMembers, readWeekPlan, saveGroceryList } from "../lib/data";
+import { SkeletonRows } from "../components/Skeleton";
 import { comingFridayUTC, weekLabel } from "../lib/week";
 import {
   convert,
@@ -128,7 +129,12 @@ export function GroceryPage() {
   }
 
   if (loading) {
-    return <div className="page"><p className="muted">Loading…</p></div>;
+    return (
+      <div className="page">
+        <h1>Grocery list</h1>
+        <SkeletonRows count={8} height={40} />
+      </div>
+    );
   }
 
   return (
