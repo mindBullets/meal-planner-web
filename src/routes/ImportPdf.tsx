@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { extractPdfText } from "../lib/pdf";
-import { parseRecipeText } from "../lib/recipeText";
+import { extractPdfItems } from "../lib/pdf";
+import { parseNytPdf } from "../lib/recipeText";
 
 export function ImportPdfPage() {
   const navigate = useNavigate();
@@ -15,13 +15,13 @@ export function ImportPdfPage() {
     setFileName(file.name);
     setBusy(true);
     try {
-      const text = await extractPdfText(file);
-      if (!text.trim()) {
+      const items = await extractPdfItems(file);
+      if (items.length === 0) {
         throw new Error(
           "Couldn't read any text from that PDF (is it a scanned image?).",
         );
       }
-      const draft = parseRecipeText(text);
+      const draft = parseNytPdf(items);
       navigate("/recipes/new", {
         state: {
           draft,

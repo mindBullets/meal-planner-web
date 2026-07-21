@@ -1,32 +1,47 @@
 // ============================================================================
-// recipeText.ts — turn free-form recipe text (e.g. a NYT Cooking PDF export)
-// into a review-ready draft.
+// recipeText.ts — parse a NYT Cooking PDF export into a review-ready draft.
 //
-// ⭐ THIS IS THE AI SWAP POINT. `parseRecipeText` is a pure, heuristic parser
-// today. To upgrade to AI later, change ONLY this function to POST `text` to an
-// edge function that asks Claude for the same ImportDraft shape (plus estimated
-// macros) — every caller (PDF import, and a future "paste text" import) keeps
-// working unchanged. Nothing else in the app needs to move.
+// NYT PDFs are a fixed two-column layout: a left column (x≈36) with the header
+// (title / Total Time / Yield), the INGREDIENTS list, and an ABOUT blurb; and a
+// right column (x≈236) with PREPARATION steps. A flat text dump interleaves the
+// columns and destroys line structure, so we work from POSITIONED items:
+//   1. split items into columns by x (boundary = midpoint of the INGREDIENTS and
+//      PREPARATION header x's),
+//   2. rebuild visual lines per column by grouping items with the same y,
+//   3. group left-column lines into ingredients (a new ingredient starts on a
+//      quantity or a capitalized word at paren-depth 0; wrapped lines continue).
+//
+// ⭐ AI SWAP POINT: `parseNytPdf` is the single entry. To upgrade to AI later,
+// replace its body with a call to an edge function that hands the raw text/items
+// to Claude and returns the same ImportDraft shape (plus estimated macros) — no
+// caller changes. Kept deliberately swappable.
 // ============================================================================
 
 import type { ImportDraft } from "./functions";
+import type { PdfItem } from "./pdf";
 import { toCanonical } from "./units";
 import type { MealSlot } from "./types";
 
-const UNICODE_FRACTIONS: Record<string, number> = {
-  "¼": 0.25,
-  "½": 0.5,
-  "¾": 0.75,
-  "⅓": 1 / 3,
-  "⅔": 2 / 3,
-  "⅕": 0.2,
-  "⅛": 0.125,
-  "⅜": 0.375,
-  "⅝": 0.625,
-  "⅞": 0.875,
+const FRACTIONS: Record<string, string> = {
+  "¼": "1/4",
+  "½": "1/2",
+  "¾": "3/4",
+  "⅓": "1/3",
+  "⅔": "2/3",
+  "⅕": "1/5",
+  "⅛": "1/8",
+  "⅜": "3/8",
+  "⅝": "5/8",
+  "⅞": "7/8",
 };
 
-// full unit words (as recipes write them) → the canonical unit keys units.ts uses
+function fractionsToAscii(s: string): string {
+  return s
+    .replace(/(\d)([¼½¾⅓⅔⅕⅛⅜⅝⅞])/g, "$1 $2") // "1½" → "1 ½" (glued glyph)
+    .replace(/[¼½¾⅓⅔⅕⅛⅜⅝⅞]/g, (m) => FRACTIONS[m]);
+}
+
+// full unit words (how recipes write them) → the canonical keys units.ts uses
 const UNIT_WORDS: Record<string, string> = {
   teaspoon: "tsp",
   teaspoons: "tsp",
@@ -69,44 +84,60 @@ const UNIT_WORDS: Record<string, string> = {
   sticks: "stick",
 };
 
-// descriptors that sit between the number and the unit/name and should be skipped
 const DESCRIPTORS = new Set([
   "large",
   "small",
   "medium",
-  "packed",
   "heaping",
-  "level",
+  "packed",
   "generous",
   "scant",
-  "ripe",
-  "fresh",
+  "level",
 ]);
 
-function normalizeFractions(s: string): string {
-  return s.replace(/[¼½¾⅓⅔⅕⅛⅜⅝⅞]/g, (m) => ` ${UNICODE_FRACTIONS[m]} `);
+const Y_TOL = 3; // items within this many points of y are the same visual line
+
+interface Line {
+  x: number;
+  y: number;
+  page: number;
+  text: string;
 }
 
-/** Leading quantity from a line: "1", "1.5", "1 1/2", "0.75", ranges → first. */
-function leadingAmount(tokens: string[]): { amount: number | null; rest: string[] } {
-  if (tokens.length === 0) return { amount: null, rest: tokens };
-  const num = (t: string): number | null => {
-    if (/^\d+(\.\d+)?$/.test(t)) return parseFloat(t);
-    const frac = t.match(/^(\d+)\/(\d+)$/);
-    if (frac) return parseInt(frac[1], 10) / parseInt(frac[2], 10);
-    return null;
+/** Rebuild visual lines from items already narrowed to one column: group by y,
+ *  order left→right within a line (width-aware spacing for split glyphs). */
+export function groupLines(items: PdfItem[]): Line[] {
+  const sorted = [...items].sort(
+    (a, b) => a.page - b.page || b.y - a.y || a.x - b.x,
+  );
+  const out: Line[] = [];
+  let cur: { x: number; y: number; endX: number; page: number; text: string } | null =
+    null;
+  const flush = () => {
+    if (cur) {
+      out.push({
+        x: Math.round(cur.x),
+        y: Math.round(cur.y),
+        page: cur.page,
+        text: cur.text.replace(/\s+/g, " ").trim(),
+      });
+    }
   };
-  const first = num(tokens[0]);
-  if (first === null) return { amount: null, rest: tokens };
-  // mixed number: "1 1/2" or "1 0.5" → sum the next fractional token
-  const second = tokens[1] !== undefined ? num(tokens[1]) : null;
-  if (second !== null && second < 1) {
-    return { amount: first + second, rest: tokens.slice(2) };
+  for (const it of sorted) {
+    if (cur && cur.page === it.page && Math.abs(cur.y - it.y) <= Y_TOL) {
+      cur.text += (it.x - cur.endX > 1.5 ? " " : "") + it.text;
+      cur.endX = it.x + it.w;
+      if (it.x < cur.x) cur.x = it.x;
+    } else {
+      flush();
+      cur = { x: it.x, y: it.y, endX: it.x + it.w, page: it.page, text: it.text };
+    }
   }
-  return { amount: first, rest: tokens.slice(1) };
+  flush();
+  return out;
 }
 
-interface ParsedLine {
+interface DraftIngredient {
   text: string;
   name: string;
   displayAmount: number | null;
@@ -115,36 +146,55 @@ interface ParsedLine {
   unit: "g" | "ml";
 }
 
-function parseIngredientLine(raw: string): ParsedLine {
-  const text = raw.replace(/\s+/g, " ").trim();
-  const tokens = normalizeFractions(text).replace(/\s+/g, " ").trim().split(" ");
-  const { amount, rest } = leadingAmount(tokens);
+function parseNumber(t: string): number | null {
+  if (/^\d+(\.\d+)?$/.test(t)) return parseFloat(t);
+  const f = t.match(/^(\d+)\/(\d+)$/);
+  if (f) return parseInt(f[1], 10) / parseInt(f[2], 10);
+  return null;
+}
+
+function leadingAmount(
+  tokens: string[],
+): { amount: number | null; rest: string[] } {
+  if (tokens.length === 0) return { amount: null, rest: tokens };
+  const first = parseNumber(tokens[0]);
+  if (first === null) return { amount: null, rest: tokens };
+  const second = tokens[1] !== undefined ? parseNumber(tokens[1]) : null;
+  // mixed number "1 1/2"
+  if (second !== null && second < 1) {
+    return { amount: first + second, rest: tokens.slice(2) };
+  }
+  return { amount: first, rest: tokens.slice(1) };
+}
+
+/** Parse one (already rejoined, ascii-fraction) ingredient string. */
+export function parseIngredient(rawLine: string): DraftIngredient {
+  const text = rawLine.replace(/\s+/g, " ").trim();
+  const { amount, rest } = leadingAmount(text.split(" "));
 
   let unit = "";
-  let nameTokens = rest;
+  let i = 0;
   if (amount !== null) {
-    // skip a parenthetical (e.g. "(1-inch)") and descriptors to find a unit word
-    let i = 0;
     while (i < rest.length) {
-      const t = rest[i].replace(/[(),.]/g, "").toLowerCase();
-      if (rest[i].startsWith("(")) { // skip the whole parenthetical
+      const raw = rest[i];
+      if (raw.startsWith("(")) {
+        // skip a parenthetical like "(1-inch)" or "(3.2-ounce)"
         while (i < rest.length && !rest[i].endsWith(")")) i++;
         i++;
         continue;
       }
-      if (DESCRIPTORS.has(t)) { i++; continue; }
-      if (UNIT_WORDS[t]) { unit = UNIT_WORDS[t]; i++; }
+      const t = raw.replace(/[(),.]/g, "").toLowerCase();
+      if (DESCRIPTORS.has(t)) {
+        i++;
+        continue;
+      }
+      if (UNIT_WORDS[t]) unit = UNIT_WORDS[t], i++;
       break;
     }
-    nameTokens = rest.slice(i);
   }
 
-  const name = nameTokens.join(" ").replace(/^[,\s]+/, "").replace(
-    /\s+/g,
-    " ",
-  ).trim();
+  const name = rest.slice(i).join(" ").replace(/^[,\s]+/, "").trim() || text;
 
-  // canonical amount for the grocery/macro math (best-effort; 0 when unknown)
   let qtyCanonicalG = 0;
   let unitCanonical: "g" | "ml" = "g";
   if (amount !== null && unit) {
@@ -152,10 +202,9 @@ function parseIngredientLine(raw: string): ParsedLine {
     qtyCanonicalG = Math.round(c.qty);
     unitCanonical = c.unit;
   }
-
   return {
     text,
-    name: name || text,
+    name,
     displayAmount: amount,
     displayUnit: unit,
     qtyCanonicalG,
@@ -163,15 +212,13 @@ function parseIngredientLine(raw: string): ParsedLine {
   };
 }
 
-/** Rejoin wrapped ingredient lines: a new ingredient starts on a digit/fraction
- *  or a capitalized word at paren-depth 0; everything else continues the line. */
-function rejoinIngredients(block: string): string[] {
+/** Group left-column ingredient lines (top→bottom) into whole ingredients: a new
+ *  one starts on a quantity or a capital at paren-depth 0; else it's a wrap. */
+export function groupIngredients(lines: string[]): string[] {
   const out: string[] = [];
   let depth = 0;
-  for (const rawLine of block.split("\n")) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    const startsQty = /^[\d¼½¾⅓⅔⅕⅛⅜⅝⅞]/.test(line);
+  for (const line of lines) {
+    const startsQty = /^\d/.test(line);
     const startsUpper = /^[A-Z]/.test(line);
     const isNew = startsQty || (startsUpper && depth === 0);
     if (isNew || out.length === 0) out.push(line);
@@ -184,50 +231,71 @@ function rejoinIngredients(block: string): string[] {
   return out;
 }
 
-function section(text: string, start: RegExp, end: RegExp): string {
-  const s = text.search(start);
-  if (s < 0) return "";
-  const after = text.slice(s).replace(start, "");
-  const e = after.search(end);
-  return e < 0 ? after : after.slice(0, e);
-}
-
-function detectUnitSystem(ings: ParsedLine[]): "imperial" | "metric" {
-  const metric = ings.filter((i) => ["g", "kg", "ml", "l"].includes(i.displayUnit)).length;
-  const imperial = ings.filter((i) =>
-    ["tsp", "tbsp", "cup", "oz", "lb", "floz"].includes(i.displayUnit)
-  ).length;
+function detectUnitSystem(ings: DraftIngredient[]): "imperial" | "metric" {
+  const metric = ings.filter((i) => ["g", "kg", "ml", "l"].includes(i.displayUnit))
+    .length;
+  const imperial =
+    ings.filter((i) =>
+      ["tsp", "tbsp", "cup", "oz", "lb", "floz"].includes(i.displayUnit)
+    ).length;
   return metric > imperial ? "metric" : "imperial";
 }
 
-/** Heuristic parse of recipe text → a review-ready draft (no catalog match, no
- *  macros; the human matches ingredients + tags slots in the review form). */
-export function parseRecipeText(rawText: string): ImportDraft {
-  const text = rawText.replace(/\r/g, "");
-
-  // Title: the words right before "By <Author>" (how NYT lays it out).
-  let title = "";
-  const byline = text.match(/([A-Z][A-Za-z0-9 '’&,()\-]{2,70}?)By\s+[A-Z][a-z]/);
-  if (byline) title = byline[1].trim();
-  if (!title) {
-    const firstLine = text.split("\n").map((l) => l.trim()).find(Boolean);
-    title = firstLine ?? "Imported recipe";
-  }
-
-  const yieldMatch = text.match(/Yield\s+(\d+)/i);
-  const servings = yieldMatch ? parseInt(yieldMatch[1], 10) : 4;
-
-  const ingBlock = section(text, /INGREDIENTS/i, /PREPARATION|DIRECTIONS|METHOD/i);
-  const ingredients = rejoinIngredients(ingBlock)
-    .filter((l) => l.length > 1)
-    .map(parseIngredientLine);
-
-  const prepBlock = section(
-    text,
-    /PREPARATION|DIRECTIONS|METHOD/i,
-    /ABOUT THIS RECIPE|Total Time/i,
+/** Parse a NYT Cooking PDF (positioned items) into a review-ready draft.
+ *  Heuristic + geometry — no catalog match, no macros (human fills those in). */
+export function parseNytPdf(items: PdfItem[]): ImportDraft {
+  const ingHeader = items.find((i) => i.text.trim() === "INGREDIENTS");
+  const prepHeader = items.find((i) =>
+    /^(PREPARATION|DIRECTIONS|METHOD)$/i.test(i.text.trim())
   );
-  const steps = prepBlock
+  const aboutHeader = items.find((i) =>
+    /^ABOUT THIS RECIPE/i.test(i.text.trim())
+  );
+
+  // Column boundary = midpoint of the two header x's (≈136 for NYT).
+  const boundary = prepHeader && ingHeader
+    ? (ingHeader.x + prepHeader.x) / 2
+    : 200;
+  // Round to match groupLines' rounded y's (so the header line at its own y is
+  // reliably excluded by the `< ingY` filters).
+  const ingY = ingHeader ? Math.round(ingHeader.y) : Infinity;
+  const ingPage = ingHeader?.page ?? 1;
+  const prepY = prepHeader ? Math.round(prepHeader.y) : Infinity;
+  const prepPage = prepHeader?.page ?? 1;
+
+  const leftLines = groupLines(items.filter((i) => i.x < boundary));
+  const rightLines = groupLines(items.filter((i) => i.x >= boundary));
+
+  // Header (left column, above INGREDIENTS): title, then Yield.
+  const header = leftLines
+    .filter((l) => l.page === ingPage && l.y > ingY)
+    .sort((a, b) => b.y - a.y);
+  const title = (header[0]?.text ?? "").replace(/\s+By\s+.*$/, "").trim() ||
+    "Imported recipe";
+  const yieldLine = header.find((l) => /^Yield/i.test(l.text));
+  const yieldNum = yieldLine?.text.match(/(\d+)/);
+  const servings = yieldNum ? parseInt(yieldNum[1], 10) : 4;
+
+  // Ingredients (left column, below INGREDIENTS, above an ABOUT on the same page).
+  const aboutY = aboutHeader && aboutHeader.page === ingPage
+    ? Math.round(aboutHeader.y)
+    : -Infinity;
+  const ingLines = leftLines
+    .filter((l) =>
+      l.page === ingPage && l.y < ingY && l.y > aboutY &&
+      !/^(INGREDIENTS|PREPARATION)$/i.test(l.text.trim())
+    )
+    .sort((a, b) => b.y - a.y)
+    .map((l) => fractionsToAscii(l.text))
+    .filter(Boolean);
+  const ingredients = groupIngredients(ingLines).map(parseIngredient);
+
+  // Steps (right column, below PREPARATION): join and split on "Step N".
+  const steps = rightLines
+    .filter((l) => l.page === prepPage && l.y < prepY)
+    .sort((a, b) => b.y - a.y)
+    .map((l) => l.text)
+    .join(" ")
     .split(/Step\s+\d+/i)
     .map((s) => s.replace(/\s+/g, " ").trim())
     .filter((s) => s.length > 2);
@@ -239,7 +307,7 @@ export function parseRecipeText(rawText: string): ImportDraft {
     servings,
     kind: "separable",
     eligibleSlots,
-    macros: null, // NYT PDFs carry none — estimate later via the AI swap
+    macros: null, // NYT PDFs carry none — USDA Verify / AI swap fill this in
     unitSystem: detectUnitSystem(ingredients),
     sourceUrl: "",
     ingredients: ingredients.map((i) => ({
