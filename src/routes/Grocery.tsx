@@ -203,6 +203,7 @@ export function GroceryPage() {
                             step="0.01"
                             value={editAmt}
                             autoFocus
+                            aria-label={`New quantity for ${l.ingredient}`}
                             onChange={(e) => setEditAmt(e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === "Enter") commitEdit(l);
@@ -225,6 +226,7 @@ export function GroceryPage() {
                           className="qty"
                           onClick={() => startEdit(l)}
                           title="Edit quantity"
+                          aria-label={`Edit quantity for ${l.ingredient}`}
                         >
                           {formatAmount(d.amount)} {unitLabel(d.unit)}
                         </button>

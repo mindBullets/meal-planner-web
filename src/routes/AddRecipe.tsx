@@ -305,6 +305,7 @@ export function AddRecipePage() {
                 min={0}
                 step="0.01"
                 placeholder="Amt"
+                aria-label="Amount"
                 value={r.amount}
                 onChange={(e) => updateRow(r.key, { amount: e.target.value })}
               />
@@ -333,6 +334,7 @@ export function AddRecipePage() {
                 type="button"
                 className="icon-btn"
                 title="Remove"
+                aria-label="Remove ingredient"
                 onClick={() =>
                   setRows((rs) =>
                     rs.length > 1 ? rs.filter((x) => x.key !== r.key) : rs)}

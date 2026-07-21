@@ -89,6 +89,10 @@ export function IngredientPicker({
         onBlur={() => {
           blurTimer.current = window.setTimeout(() => setOpen(false), 150);
         }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpen(false);
+        }}
+        aria-label="Search ingredient"
       />
       {value.ingredientId && <span className="pick-ok" title="Matched">✓</span>}
       {open && query.trim().length > 0 && (
