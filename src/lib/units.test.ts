@@ -27,6 +27,12 @@ describe("toCanonical", () => {
   it("falls back to grams for an unknown unit", () => {
     expect(toCanonical(3, "handful")).toEqual({ qty: 3, unit: "g" });
   });
+
+  it("maps imperial volume units (floz, tsp)", () => {
+    expect(toCanonical(1, "floz").unit).toBe("ml");
+    expect(toCanonical(1, "floz").qty).toBeCloseTo(29.5735, 4);
+    expect(toCanonical(2, "tsp").qty).toBeCloseTo(9.85784, 4);
+  });
 });
 
 describe("convert", () => {
@@ -75,6 +81,12 @@ describe("formatAmount", () => {
     expect(formatAmount(1.0)).toBe("1");
     expect(formatAmount(1.65)).toBe("1.65");
     expect(formatAmount(2.20462)).toBe("2.2");
+  });
+
+  it("handles zero and large values", () => {
+    expect(formatAmount(0)).toBe("0");
+    expect(formatAmount(1000)).toBe("1000");
+    expect(formatAmount(1234.5)).toBe("1234.5");
   });
 });
 

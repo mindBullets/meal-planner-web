@@ -31,6 +31,12 @@ describe("addDaysISO", () => {
     expect(addDaysISO("2026-07-24", 0)).toBe("2026-07-24");
     expect(addDaysISO("2026-07-31", 1)).toBe("2026-08-01");
   });
+
+  it("handles end-of-year and leap-day boundaries", () => {
+    expect(addDaysISO("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDaysISO("2028-02-28", 1)).toBe("2028-02-29"); // 2028 is a leap year
+    expect(addDaysISO("2027-02-28", 1)).toBe("2027-03-01"); // 2027 is not
+  });
 });
 
 describe("weekLabel", () => {
