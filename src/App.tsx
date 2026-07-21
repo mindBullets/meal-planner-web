@@ -4,6 +4,7 @@ import { Onboarding } from "./routes/Onboarding";
 import { AppShell } from "./routes/AppShell";
 import { RequireAuth, RequireKitchen } from "./routes/guards";
 import { PlanPage } from "./routes/Plan";
+import { SwapRecipePage } from "./routes/SwapRecipe";
 import { GroceryPage } from "./routes/Grocery";
 import { RecipesPage } from "./routes/Recipes";
 import { AddRecipePage } from "./routes/AddRecipe";
@@ -27,6 +28,7 @@ export function App() {
             <Route path="/" element={<Navigate to="/plan" replace />} />
             <Route path="/plan" element={<PlanPage />} />
             <Route path="/plan/grocery" element={<GroceryPage />} />
+            <Route path="/plan/:slot/swap" element={<SwapRecipePage />} />
             <Route path="/recipes" element={<RecipesPage />} />
             <Route path="/recipes/new" element={<AddRecipePage />} />
             <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />

@@ -615,6 +615,13 @@ textarea {
   color: #b8860b;
 }
 
+.omissions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 /* grocery list */
 .list-row.grocery {
   gap: 10px;

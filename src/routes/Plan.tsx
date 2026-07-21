@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { approvePlan, listMembers, readWeekPlan } from "../lib/data";
-import { generatePlan } from "../lib/functions";
+import { editPlan, generatePlan } from "../lib/functions";
 import { comingFridayUTC, weekLabel } from "../lib/week";
 import {
   ALL_SLOTS,
@@ -113,6 +113,29 @@ export function PlanPage() {
     await runGenerate();
   }
 
+  async function addBack(slot: string, ingredient: string) {
+    if (!activeKitchenId) return;
+    setBusy(true);
+    setError(null);
+    const { error } = await editPlan(activeKitchenId, weekOf, {
+      op: "addBackIngredient",
+      slot: slot as (typeof ALL_SLOTS)[number],
+      ingredient,
+    });
+    if (error) {
+      setError(error.messages.join(" ") || "Couldn't add that back.");
+      setBusy(false);
+      return;
+    }
+    try {
+      setPlan(await readWeekPlan(activeKitchenId, weekOf));
+    } catch (e) {
+      setError((e as Error)?.message ?? String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading || generating) {
     return (
       <div className="page">
@@ -185,6 +208,13 @@ export function PlanPage() {
                     {s?.accuracyStatus && s.accuracyStatus !== "computed" && (
                       <span className="badge">{s.accuracyStatus}</span>
                     )}
+                    <div className="spacer" />
+                    <Link
+                      className="btn tiny secondary"
+                      to={`/plan/${slotKey}/swap`}
+                    >
+                      {empty ? "Add" : "Swap"}
+                    </Link>
                   </div>
                   {empty
                     ? <p className="muted">Empty — a meal can be added here.</p>
@@ -202,9 +232,20 @@ export function PlanPage() {
                           ))}
                         </ul>
                         {s!.appliedOmissions.length > 0 && (
-                          <p className="muted small">
-                            Omitted: {s!.appliedOmissions.join(", ")}
-                          </p>
+                          <div className="omissions">
+                            <span className="muted small">Omitted:</span>
+                            {s!.appliedOmissions.map((ing) => (
+                              <button
+                                key={ing}
+                                className="btn tiny secondary"
+                                disabled={busy}
+                                onClick={() => addBack(slotKey, ing)}
+                                title="Add back to the grocery list"
+                              >
+                                + {ing}
+                              </button>
+                            ))}
+                          </div>
                         )}
                         {s!.ingredientWarnings.map((w, i) => (
                           <p key={i} className="allergen small">
