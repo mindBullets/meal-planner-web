@@ -118,6 +118,14 @@ export function RecipeDetailPage() {
     ? "badge warn-badge"
     : "badge";
   const nutrition: Macros | null = recipe.computed_macros ?? recipe.stated_macros;
+  let sourceHost: string | null = null;
+  if (recipe.source_url) {
+    try {
+      sourceHost = new URL(recipe.source_url).hostname.replace(/^www\./, "");
+    } catch {
+      sourceHost = recipe.source_url;
+    }
+  }
 
   return (
     <div className="page">
@@ -150,6 +158,15 @@ export function RecipeDetailPage() {
         {recipe.servings} servings · {recipe.kind}
         {slots.length ? ` · ${slots.join(", ")}` : " · untagged"}
       </p>
+
+      {recipe.source_url && (
+        <p className="muted small">
+          Source:{" "}
+          <a href={recipe.source_url} target="_blank" rel="noreferrer">
+            {sourceHost}
+          </a>
+        </p>
+      )}
 
       <section className="panel">
         <div
