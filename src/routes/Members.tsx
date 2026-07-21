@@ -138,6 +138,9 @@ function MemberRow({
           {flexible ? ` · ${portionLabel(member.eater_factor ?? 1)}` : ""}
         </span>
       </span>
+      <Link className="btn tiny secondary" to={`/settings/members/${member.id}`}>
+        Preferences
+      </Link>
       <button className="btn tiny secondary" onClick={() => setEditing(true)}>
         Edit
       </button>

@@ -15,6 +15,7 @@ import type {
   MemberRole,
   PhaseType,
   PlanMode,
+  PreferenceLevel,
   ProteinAnchorMode,
   Recipe,
   RecipeIngredient,
@@ -54,6 +55,16 @@ export async function listMyMemberships(userId: string): Promise<Membership[]> {
 }
 
 // ---- members ----
+
+export async function getMember(id: string): Promise<Member> {
+  const { data, error } = await supabase
+    .from("member")
+    .select("*")
+    .eq("id", id)
+    .single();
+  if (error) throw error;
+  return data as Member;
+}
 
 /** Everyone in a kitchen (adults, children, managed members). */
 export async function listMembers(kitchenId: string): Promise<Member[]> {
@@ -123,6 +134,55 @@ export async function updateMember(
 /** Remove a member. DB policy blocks deleting an owner; UI also guards self. */
 export async function deleteMember(id: string): Promise<void> {
   const { error } = await supabase.from("member").delete().eq("id", id);
+  if (error) throw error;
+}
+
+// ---- ingredient preferences (allergies / never / avoid / ok) ----
+
+export interface IngredientPreference {
+  id: string;
+  member_id: string;
+  ingredient: string; // free-text display name
+  level: PreferenceLevel;
+  ingredient_id: string | null; // catalog link
+}
+
+export async function listPreferences(
+  memberId: string,
+): Promise<IngredientPreference[]> {
+  const { data, error } = await supabase
+    .from("ingredient_preference")
+    .select("*")
+    .eq("member_id", memberId)
+    .order("ingredient", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as IngredientPreference[];
+}
+
+/** Add or update a preference (unique on member_id + ingredient). */
+export async function upsertPreference(
+  memberId: string,
+  p: { ingredient: string; level: PreferenceLevel; ingredientId: string | null },
+): Promise<void> {
+  const { error } = await supabase
+    .from("ingredient_preference")
+    .upsert(
+      {
+        member_id: memberId,
+        ingredient: p.ingredient,
+        level: p.level,
+        ingredient_id: p.ingredientId,
+      },
+      { onConflict: "member_id,ingredient" },
+    );
+  if (error) throw error;
+}
+
+export async function deletePreference(id: string): Promise<void> {
+  const { error } = await supabase
+    .from("ingredient_preference")
+    .delete()
+    .eq("id", id);
   if (error) throw error;
 }
 

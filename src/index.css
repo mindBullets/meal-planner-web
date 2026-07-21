@@ -475,6 +475,31 @@ textarea {
   color: var(--brand);
 }
 
+.pref-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.pref-dot.allergy {
+  background: var(--error);
+}
+
+.pref-dot.never {
+  background: #d9a441;
+}
+
+.pref-dot.avoid {
+  background: #b8b8b8;
+}
+
+.pref-dot.ok {
+  background: var(--brand);
+}
+
 .member-edit {
   display: flex;
   flex-direction: column;
