@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { getRecipeDetail, type RecipeDetail } from "../lib/data";
 import { displayMeasure, type UnitSystem } from "../lib/units";
 import { sourceInfo } from "../lib/source";
@@ -19,6 +19,12 @@ export function RecipeQuickView({
 }) {
   const [detail, setDetail] = useState<RecipeDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const location = useLocation();
+  // Editing from the plan should land back ON the plan after saving.
+  const returnTo = {
+    to: location.pathname + location.search,
+    label: "Plan",
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +62,14 @@ export function RecipeQuickView({
           {source ? ` · ${source.label}` : ""}
         </span>
         <div className="spacer" />
+        <Link
+          className="btn tiny secondary"
+          to={`/recipes/${recipe.id}/edit`}
+          state={{ returnTo }}
+          title="Edit the recipe (changes every week that uses it)"
+        >
+          Edit
+        </Link>
         <Link className="btn tiny secondary" to={`/recipes/${recipe.id}`}>
           Open
         </Link>

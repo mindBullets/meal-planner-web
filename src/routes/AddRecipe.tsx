@@ -124,6 +124,10 @@ export function AddRecipePage() {
   const isEdit = !!editId;
   const draft =
     (location.state as { draft?: ImportDraft } | null)?.draft ?? null;
+  // Where to return after an edit opened from elsewhere (e.g. the plan).
+  const returnTo =
+    (location.state as { returnTo?: { to: string; label: string } } | null)
+      ?.returnTo ?? null;
   const importWarnings =
     (location.state as { warnings?: string[] } | null)?.warnings ?? [];
 
@@ -254,7 +258,9 @@ export function AddRecipePage() {
       if (isEdit && editId) {
         await updateRecipe(editId, payload);
         toast("Recipe updated");
-        navigate(`/recipes/${editId}`, { replace: true });
+        navigate(returnTo ? returnTo.to : `/recipes/${editId}`, {
+          replace: true,
+        });
       } else {
         const id = await insertRecipe({
           kitchenId: activeKitchenId,
@@ -277,7 +283,9 @@ export function AddRecipePage() {
 
   return (
     <div className="page">
-      <BackLink to="/recipes">Recipes</BackLink>
+      <BackLink to={returnTo?.to ?? "/recipes"}>
+        {returnTo?.label ?? "Recipes"}
+      </BackLink>
       <div className="page-head">
         <h1>{isEdit ? "Edit recipe" : draft ? "Review import" : "Add recipe"}</h1>
       </div>
