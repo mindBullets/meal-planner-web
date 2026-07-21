@@ -60,17 +60,6 @@ export function Login() {
     }
   }
 
-  async function signInWithGoogle() {
-    setError(null);
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: globalThis.location.origin },
-    });
-    // On success the browser redirects to Google; on error (e.g. provider not
-    // enabled in Supabase) surface it.
-    if (error) setError(error.message);
-  }
-
   return (
     <div className="center">
       <form className="card" onSubmit={submit}>
@@ -78,14 +67,6 @@ export function Login() {
         <p className="muted">
           {mode === "signin" ? "Sign in to your kitchen" : "Create an account"}
         </p>
-        <button
-          type="button"
-          className="btn secondary"
-          onClick={signInWithGoogle}
-        >
-          Continue with Google
-        </button>
-        <div className="or-divider"><span>or</span></div>
         <label>
           Email
           <input
