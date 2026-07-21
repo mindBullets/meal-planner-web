@@ -1,0 +1,353 @@
+<!-- Generated build reference: maps the reused Supabase backend + iOS features to the web app. Source of truth for the web build. -->
+
+# BUILD SPEC — Web Reimplementation of the Family Meal Planner
+
+Reimplement the existing SwiftUI iOS app as a web app against the **same Supabase backend, unchanged**. The backend (Postgres + RLS + PostgREST auto-API + Deno Edge Functions) is client-agnostic; the web app is "just another Supabase client." Only three things are genuinely iOS-specific and must be redone: **Sign in with Apple (native → web OAuth), session/preference storage (Keychain/UserDefaults → localStorage), and share affordances (iOS share sheet / EventKit → clipboard/URL/print).**
+
+---
+
+## 1. Reused backend contract (the fixed contract)
+
+### 1.1 Client config (client-safe, ship as public env)
+
+Source: `ios/Sources/Backend/SupabaseConfig.swift`, repo-root `.env` / `.env.example`.
+
+```
+NEXT_PUBLIC_SUPABASE_URL=https://sexsfjcstjoogaqvqlcq.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_5hub8nujP0Hv1u-SBoWawg_fiPcS2Pz
+# SUPABASE_PROJECT_REF=sexsfjcstjoogaqvqlcq
+```
+
+The publishable/anon key is client-safe (RLS is what protects data). The `sb_secret_…` service-role key and DB password are **not** in the repo — they live only in Edge Function secrets (plus `USDA_API_KEY` for `verify-recipe`). Never embed the service-role key in the web client. Use one shared `createBrowserClient(url, anonKey)` module singleton so auth + data share a session.
+
+### 1.2 The one rule that governs everything: the tenant is the Kitchen
+
+Every business table is scoped to a `kitchen`. RLS is enforced by one security-definer helper (`supabase/migrations/20260609142556_init.sql`):
+
+```sql
+public.user_kitchen_ids()  -- security definer stable, returns setof uuid
+--   select m.kitchen_id from public.member m where m.user_id = auth.uid()
+```
+
+**A user belongs to a kitchen iff a `member` row exists with `user_id = auth.uid()` and that `kitchen_id`.** Almost every policy reads `<table>.kitchen_id in (select public.user_kitchen_ids())`. Managed members (children) have `user_id = NULL` and grant access to nobody. RLS is enabled on every table; RLS-on + no policy = deny-by-default; `anon` sees zero rows everywhere. There are **no triggers and no views**; the only DB function is `user_kitchen_ids()`. Reuse all of it unchanged.
+
+**Access control is two layers:** PostgREST **column-scoped GRANTs** decide which columns a role may write at all; **RLS policies** decide which rows. Auto-expose-new-tables was OFF, so grants are explicit and often column-scoped — that is how server-owned fields (verification verdicts, generator bookkeeping, `is_owner`) are protected. **The web client must send only granted columns or writes 403.**
+
+### 1.3 Enums
+
+| Enum | Values |
+|---|---|
+| `member_role` | `adult`, `child` |
+| `eating_mode` | `structured`, `flexible` |
+| `preference_level` | `allergy`, `never`, `avoid`, `ok` |
+| `phase_type` | `cut`, `maintain`, `bulk` |
+| `accuracy_status` | `verified`, `discrepancy`, `computed` |
+| `dish_kind` | `separable`, `premixed` |
+| `ingredient_role` | `removable`, `structural` |
+| `weight_source` | `healthkit`, `manual` |
+| `meal_slot` | `breakfast`, `snack1`, `lunch`, `snack2`, `dinner` (snack1/snack2 distinct) |
+| `activity_level` | `sedentary`, `light`, `moderate`, `active`, `very_active` |
+
+Text-with-CHECK (not enums): `member.unit_pref` (`metric`|`imperial`), `member.protein_anchor_mode` (`anchor`|`manual`), `weekly_plan.status` (`generating`|`draft`|`approved`), `recipe_ingredient.unit` (`g`|`ml`), `invite.code` (`^[A-Z0-9]{4,32}$`).
+
+### 1.4 Tables (columns a client touches + RLS/grants in plain English)
+
+**`kitchen`** — the tenant. `id`, `name`, `cooldown_multiplier numeric default 1.0 (>0)`, `created_at`. RLS: SELECT + UPDATE on kitchens you belong to. **No INSERT/DELETE via API** — creating a kitchen is the `create-kitchen` Edge Function only.
+
+**`member`** — a person. Columns: `id`, `kitchen_id`, `user_id` (**NULL for managed members**; FK `auth.users` ON DELETE SET NULL), `name`, `role`, `plan_mode` (decoupled from role), `is_owner default false`, `maintenance_kcal`, `protein_ratio`, `carb_ratio`, `fat_ratio`, `protein_anchor_mode`, `phase`, `aggressiveness (1–3)`, `bodyweight_g`, `unit_pref default 'metric'`, `eater_factor numeric default 1.0 (>0)`, `activity_level`, `created_at`.
+- CHECKs: `structured_has_calorie_basis` (structured ⇒ `maintenance_kcal` not null); `child_has_no_phase`; `unique(kitchen_id, user_id)`; partial unique `member_one_owned_kitchen` on `(user_id) WHERE is_owner AND user_id IS NOT NULL` (**one owned kitchen per user**).
+- RLS (authenticated, same-kitchen): SELECT / INSERT / UPDATE all same-kitchen; **DELETE same-kitchen AND `not is_owner`** (owner rows undeletable via API).
+- **Column-scoped UPDATE grant (hardened, migration 0015):** may write only `name, role, plan_mode, eater_factor, maintenance_kcal, protein_ratio, carb_ratio, fat_ratio, protein_anchor_mode, phase, aggressiveness, bodyweight_g, activity_level, unit_pref`. **Cannot UPDATE `is_owner`, `user_id`, `kitchen_id`.** SELECT/INSERT/DELETE table-wide.
+
+**`recipe`** — `id`, `kitchen_id`, `title`, `servings (>0)`, `kind`, `stated_macros jsonb` (client-writable), `computed_macros jsonb` (**server-only**), `accuracy_status default 'computed'` (**server-only**), `last_used_at` (**server-only**), `use_count default 0` (**server-only**), `source_url`, `eligible_slots meal_slot[] default '{}'` (GIN-indexed), `is_favorite default false`, `created_at`. RLS: full CRUD same-kitchen. **Column grants:** INSERT/UPDATE only `title, servings, kind, stated_macros, source_url, eligible_slots, is_favorite`; SELECT/DELETE table-wide. The four server-only columns take defaults on client insert.
+
+**`recipe_ingredient`** — `id`, `recipe_id (cascade)`, `name` (free-text display), `qty_canonical numeric (>0)`, `unit (g|ml)` — **canonical is always grams/ml**, `role default 'structural'`, `ingredient_id uuid FK ingredient ON DELETE RESTRICT` (nullable catalog link), `display_amount` + `display_unit` (display-only originals like tsp/cup/lb). RLS `FOR ALL` via parent recipe's kitchen. Grants: full CRUD table-wide.
+
+**`recipe_step`** — `id`, `recipe_id (cascade)`, `step_order int (>0)`, `text`, `timer_seconds` (nullable, unused), `unique(recipe_id, step_order)`. RLS via parent recipe. Full CRUD.
+
+**`ingredient_preference`** — `id`, `member_id (cascade)`, `ingredient` (free-text), `level`, `ingredient_id` (nullable catalog link), `unique(member_id, ingredient)`. RLS via member's kitchen. Full CRUD. **Kitchen-scoped, not self-scoped** — any member may edit any member's prefs.
+
+**`rating`** — `id`, `member_id`, `recipe_id`, `taste (1–5)`, `nutrition_fit (1–5)`, `never_again default false`, `created_at`, `unique(member_id, recipe_id)` (upsert target). RLS via member's kitchen.
+
+**`weight_entry`** — `id`, `member_id`, `entry_date`, `value_g int (>0)`, `source default 'manual'`, `unique(member_id, entry_date, source)`. RLS via member's kitchen. (No HealthKit on web — manual entry only.)
+
+**`invite`** — `id`, `kitchen_id`, `code text UNIQUE (^[A-Z0-9]{4,32}$)`, `role`, `expires_at (<= created_at + 31 days)`, `created_at`. RLS (same-kitchen): SELECT / INSERT / DELETE; **no UPDATE**. Redeeming is the `redeem-invite` Edge Function, not an RLS action.
+
+**`weekly_plan`** — **one row per (kitchen, week)**. `id`, `kitchen_id`, `week_of date` (the Friday), `valid_until date (>= week_of)`, `status default 'draft'` (CHECK `generating|draft|approved`; **`generating` is dead — no code writes it; effective set is `draft|approved`**), `slots jsonb NOT NULL`, `grocery_list jsonb`, `est_cost_cents`, `actual_cost_cents`, `generated_at` (**server-only**), `warnings jsonb default '[]'` (**server-only**), `created_at`, `unique(kitchen_id, week_of)`. RLS: full CRUD same-kitchen. **Column grants:** INSERT `kitchen_id, week_of, valid_until, status, slots, grocery_list, est_cost_cents, actual_cost_cents`; UPDATE `valid_until, status, slots, grocery_list, est_cost_cents, actual_cost_cents`. **Cannot write `generated_at`/`warnings`** → generation/edit go through service-role functions; **approve + grocery tweaks go direct over PostgREST.**
+
+**`ingredient`** — canonical catalog, **dual-scoped**. `id`, `kitchen_id` (**NULL = global seed visible to all; set = that kitchen's private row**), `name`, `normalized`, `category` (nullable), `aliases text[] default '{}'`, `created_at`. Unique: `(normalized) WHERE kitchen_id IS NULL`; `(kitchen_id, normalized) WHERE kitchen_id IS NOT NULL`. RLS: SELECT `kitchen_id IS NULL OR in user_kitchen_ids()`; INSERT requires **non-null** `kitchen_id` you belong to (cannot insert globals); UPDATE/DELETE own-kitchen rows only. Column grants: INSERT `kitchen_id, name, normalized, category, aliases`; UPDATE `name, normalized, category, aliases` (not `kitchen_id` — no reparenting). ~180-row global seed. Default-variant semantics: the default variant carries the **bare term** in `normalized` (name `Dried thyme`, normalized `thyme`); non-default siblings use `normalized = lower(trim(name))`; regional synonyms live in `aliases` on the target row so they never spawn a second grocery line.
+
+**`usda_cache`** — **server-only**, RLS enabled with zero policies. The web client ignores this table entirely.
+
+### 1.5 JSONB payload shapes (contract for jsonb columns)
+
+From `supabase/functions/_shared/snapshot.ts` and `engine.ts`.
+
+```ts
+Macros = { kcal: number; proteinG: number; carbG: number; fatG: number }
+```
+
+`weekly_plan.slots` is stored as an **object** `{ slots: SlotAssignment[], reconciliation: MemberReconciliation[] }` — NOT a bare array. Both read and edit paths unwrap `.slots.slots`.
+
+```ts
+SlotAssignment = {
+  slot: "breakfast"|"snack1"|"lunch"|"snack2"|"dinner";
+  recipeId: string | null;            // null = empty slot (first-class, swappable placeholder)
+  recipeTitle: string | null;
+  kind: "separable"|"premixed"|null;
+  accuracyStatus: "verified"|"discrepancy"|"computed"|null;
+  portions: { memberId: string; servings: number; achieved: Macros }[]; // servings = fractional scale
+  appliedOmissions: string[];         // removable ingredients auto-dropped
+  flags: string[];
+  ingredientWarnings: { kind:"allergy"; ingredient:string; ingredientId:string|null;
+                        role:"removable"|"structural"; members:string[];
+                        resolution:"omitted"|"keep" }[];
+}
+```
+
+`weekly_plan.grocery_list` is a **bare JSON array** of:
+
+```ts
+GroceryLineItem = {
+  ingredient: string; ingredientId: string | null; // consolidation key; null = by name
+  qtyCanonical: number; unit: "g"|"ml"; fromRecipes: string[]; // recipe ids
+}
+```
+
+`weekly_plan.warnings` = `string[]` (server-written).
+
+### 1.6 Edge functions — HTTP contract
+
+`POST https://sexsfjcstjoogaqvqlcq.supabase.co/functions/v1/<name>`. Only POST + OPTIONS handled (else `405`; OPTIONS → `200 "ok"` + CORS `*`). Headers: `Content-Type: application/json`, `apikey: <anon>`, `Authorization: Bearer <token>`. Bad JSON → `400 {"error":"bad_request","messages":[…]}`. Validation failures → `400 bad_request` with `messages: string[]`. `config.toml` sets `verify_jwt=true` for all **except `engine`** (`false`); functions needing a real user additionally call `auth.getUser()` or query `member` in-handler (the gateway accepts the anon key as anon-role even under `verify_jwt=true`).
+
+| Function | `verify_jwt` | Extra gate |
+|---|---|---|
+| `engine` | false | none (anon key OK) |
+| `generate-plan` | true | member-of-kitchen check |
+| `edit-plan` | true | member-of-kitchen check |
+| `import-recipe` | true | `auth.getUser()` (rejects anon) |
+| `verify-recipe` | true | recipe read under caller RLS |
+| `create-kitchen` | true | `auth.getUser()` |
+| `redeem-invite` | true | `auth.getUser()` |
+
+**`engine`** — stateless calc, no DB/secrets. `{op, input}`. Ops: `computeMacros` (input `{maintenanceKcal, phase, aggressiveness, protein: {mode:"anchor",bodyweightG}|{mode:"manual",proteinG}, carbFatRatio:{carb,fat}}` (must sum to 1) → `{targets, warnings}`); `verifyMacros` (`{stated:Macros|null, ingredients:[{qtyCanonicalG,per100g}]|computed:Macros, tolerance?}` → `{status, computed, stated, comparison}`); `suggestMaintenance` (`{bodyweightG, activity}` → `{maintenanceKcal}`). Unknown op → `400`.
+
+**`generate-plan`** — `{kitchenId (uuid, req), weekOf? (YYYY-MM-DD, default coming Friday UTC), validUntil? (default weekOf+7)}` → `200 {op, weekOf, validUntil, result: {status:"draft", planId, firstDraft} | {status:"skipped", reason:"approved", planId}, warnings, plan: GeneratedPlan}`. `GeneratedPlan = {weekOf, validUntil, slots, reconciliation, groceryList, warnings, usedRecipeIds}`. Errors: `401` (missing Authorization), `403 forbidden` (not a member), `500 auth_check_failed`, `500 generation_failed`, `400 bad_request`.
+
+**`edit-plan`** — `{kitchenId (req), weekOf (req, no default), edit: {op:"swapRecipe", slot, recipeId} | {op:"addBackIngredient", slot, ingredient (1–200 chars)}}` → `200 {op, weekOf, validUntil, result:{status:"draft", planId}, warnings, plan: GeneratedPlan}`. Errors: `401`, `403`, `404 not_found` (no plan for week), `400 bad_request` (invalid input **or** a `PlanEditError` from the pure core, e.g. recipe not eligible for slot), `500 edit_failed`, `500 auth_check_failed`.
+
+**`import-recipe`** — signed-in-member-only. `{url}` → validate host against `ALLOWLIST` (`ambitiouskitchen.com, kingarthurbaking.com, sallysbakingaddiction.com, recipetineats.com, cookieandkate.com, pinchofyum.com, skinnytaste.com, minimalistbaker.com, thewoksoflife.com, budgetbytes.com, downshiftology.com`; `www.` stripped) → SSRF-hardened fetch → extract schema.org Recipe JSON-LD → return a **draft (never persisted)** with per-ingredient auto-match. Success `200 {op, draft:{title, servings, kind:"separable", eligibleSlots:[], macros|null, unitSystem, sourceUrl, ingredients:[{text, name, displayAmount, displayUnit, qtyCanonicalG, unit, ingredientId, ingredientName, confidence, suggestions:[{id,name,score}]}], steps:[]}, warnings}`. Errors: `401` (`missing Authorization` / `sign in to import recipes`), `400 bad_request` / `url_not_supported`, `502 fetch_failed` / `redirect_blocked` / `too_many_redirects`, `422 page_too_large` (4 MB) / `no_recipe_found`. Limits: 10 s/hop, ≤4 redirects, 4 MB.
+
+**`verify-recipe`** — `{recipeId (uuid), tolerance? (default 0.05)}`. Requires `USDA_API_KEY`. Reads recipe under caller RLS → resolves ingredients via USDA (cache-first) → sums → stamps server-only `computed_macros` + `accuracy_status`. `200 {op, recipeId, servings, verification:{outcome:"verified"|"discrepancy"|"computed"|"incomplete"|"no_ingredients", stamped:boolean, computed|null, stated|null, comparison|null}, ingredients, stats, warnings}`. Errors: `401`, `500 not_configured`, `404 not_found`, `500 auth_check_failed`/`verification_failed`, `400 bad_request`.
+
+**`create-kitchen`** — onboarding bootstrap (service-role). `{kitchenName (1–80), ownerName (1–60), bodyweightG (>0), activity, maintenanceKcal (>0)}` → idempotent: new `{op, created:true, kitchenId, memberId}` or existing `{op, created:false, kitchenId, memberId}`. Creates `kitchen` + owner `member` (`role:'adult', plan_mode:'structured', is_owner:true, protein_anchor_mode:'anchor', phase:'maintain', user_id:caller`). Handles `23505` on `member_one_owned_kitchen` (compensating-delete orphan kitchen). Errors: `401` (`missing Authorization` / `invalid or expired session`), `500 auth_error`/`create_failed`, `400 bad_request`.
+
+**`redeem-invite`** — join by code (service-role), supports **claim-login (case F)**. `{code (normalized: strip separators, uppercase, ^[A-Z0-9-]{4,32}$), name (1–80), claimMemberId? (uuid), createNew? (bool)}` (both `claimMemberId`+`createNew` → `400`). Shapes: fresh join `{op, joined:true, kitchenId, memberId}`; claim `{op, joined:true, claimed:true, …}`; idempotent `{op, joined:false, …}`; claim offer (no write) `{op, needsClaim:true, candidates:[{memberId, name, role}]}`. Errors: `401`, `404 invalid_code`, `410 expired_code`, `409 claim_unavailable` (with `candidates?`), `500 auth_error`/`redeem_failed`, `400 bad_request`.
+
+---
+
+## 2. Feature specs
+
+### 2.1 Auth & membership
+
+**Sign in (Apple only in prod).** No separate sign-up; Apple's ID-token exchange creates the Supabase user on first use. iOS: `SignInWithAppleButton` + hashed nonce + `signInWithIdToken(.apple)`. **Web:** `supabase.auth.signInWithOAuth({provider:'apple'})` (redirect) with an `/auth/callback` route, **or** Sign in with Apple JS (needs a separate Services ID + return URL + domain verification in Apple Developer). Recommendation: add email magic-link / password (and/or Google) for web, since Apple-only is clunky outside Safari (the DEBUG email/password path already proves the Supabase side works). Session persists to `localStorage` via supabase-js; restore with `getSession()` + `onAuthStateChange`.
+
+**Auth state machine → routing** (`AuthManager.start()` → `resolveState`): query `member` (`select id, kitchen_id where user_id = auth.uid() order by created_at`). States: `.loading` (splash) → `.signedOut` (SignInView) | `.signedInNoKitchen` (Onboarding) | `.signedIn(kitchenId, memberId)` (main shell). Preferred kitchen = persisted `preferredKitchenId` (localStorage) else earliest-joined. **Clear `preferredKitchenId` on sign-out.**
+
+**Onboarding — create kitchen** (brand-new user is a member of no kitchen; RLS can't insert the first kitchen — deliberate bootstrap). Form: kitchen name (+ dice shuffle), owner name, bodyweight + unit, activity level, daily calories (live-suggested via `engine` op `suggestMaintenance`, debounced ~350 ms). Submit → `create-kitchen`. Creates only the owner; household members are added later in Settings.
+
+**Managed members** (`user_id = NULL`, `plan_mode:'flexible'`, `eater_factor` 0.25–1.0 sizes grocery share). Create via **direct PostgREST insert** into `member` (caller is already a kitchen member — no function). Edit/rename/re-portion/remove via column-scoped UPDATE / DELETE. Guard remove in UI (`!isOwner && id != currentMemberId`) mirroring the DB delete policy. **Omit `eater_factor` (don't send null)** when unset. Adult managed members can be upgraded to a structured macro target.
+
+**Invites — mint/share/redeem.** Mint via **direct PostgREST insert** into `invite`; code generated **client-side**, 8 chars from unambiguous alphabet `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, `expires_at = now + 7 days`, retry ≤3× on `23505`. Codes multi-use until expiry; revoke = DELETE. **Web share:** `navigator.clipboard.writeText` (secure-context + user gesture) + copy button, and/or `navigator.share` (feature-detect). **Opportunity:** design a real join URL (e.g. `/onboarding?mode=join&code=ABCD-2345`); redeem input already strips separators + uppercases. There is **no existing invite deep link** to preserve. Redeem → `redeem-invite`.
+
+**Claim-login (case F).** If the joiner already exists as an unclaimed managed member, the first redeem (no `claimMemberId`/`createNew`) returns `needsClaim:true` + ranked candidates (name-folded match floats to top; owners excluded defensively). Render as a modal: "I'm <name>" per candidate + "I'm new — add me." Claim → `redeemInvite({claimMemberId})` (server UPDATE re-asserts every precondition so a race can't clobber `user_id`); new → `redeemInvite({createNew:true})`.
+
+**Kitchen switcher** (multi-kitchen users, `member_one_owned_kitchen` caps at one *owned*, unlimited joined). Shown only when memberships > 1. Source: `from('member').select('id, kitchen_id, kitchen(name)')`. Switch updates active `{kitchenId, memberId}` + persists preference; **remount the whole kitchen-scoped subtree** (React `key={kitchenId}`) so per-kitchen state doesn't leak (mirrors iOS `MainTabView.id(kitchenId)`).
+> **Gap to fill on web:** `redeemInvite` is called only from onboarding on iOS — there is no in-app "join another kitchen with a code" entry once you have a kitchen. The backend fully supports a second membership; add a "Join a kitchen" action in web Settings.
+
+### 2.2 Recipes
+
+**The save/insert spine** — both manual add and import-review call one function: **three sequential PostgREST inserts, no transaction**: (1) `recipe` (`kitchen_id, title, servings, kind, eligible_slots, stated_macros, source_url`) `.select("id").single()`; (2) bulk `recipe_ingredient` (`recipe_id, ingredient_id, name, qty_canonical, unit, role, display_amount, display_unit`) if non-empty; (3) bulk `recipe_step` (`recipe_id, step_order = index+1, text`) if non-empty. Server-only columns omitted → take defaults. **Web inherits the partial-failure orphan risk; a real fix is an RPC/Edge Function wrapping all three in one transaction.**
+
+**Manual form fields → columns.** Title (req), servings (default 4, `>0`), type (`separable`|`premixed`), **meal slots (req ≥1)** → `eligible_slots` (rawValues match the enum exactly), units toggle (display-only, not persisted), ingredients (req ≥1 valid), steps (optional, empties filtered), macros (calories gates the whole `stated_macros` object; keys **must** be `kcal/proteinG/carbG/fatG`, saved null if kcal ≤ 0). A row is valid only if `ingredientId != nil AND name non-empty AND amount > 0` — invalid rows silently dropped, so **`ingredient_id` is effectively mandatory from the client** though nullable in DB. On save each row: `Units.toCanonical(amount, unit)` → `qty_canonical` + `unit (g|ml)`; original → `display_amount`/`display_unit`; `role` always `"structural"`.
+
+**Ingredient catalog matching — two distinct mechanisms:**
+
+(a) **Manual form → substring search, no scoring.** `.from('ingredient').select('id,name,normalized,kitchen_id').ilike('name','%q%').order('name').limit(25)`, 250 ms debounce. **Quirk to preserve:** the `ilike` matches on `name` only — NOT `normalized`, NOT `aliases`. "Add '<q>' as a new ingredient" shows only when no result's `normalized == query.lowercased()` → insert `{kitchen_id, name, normalized: lower(trim)}`, catching `23505`.
+
+(b) **URL import → server-side fuzzy scoring** (`match.ts`, runs only inside `import-recipe`). **Port verbatim if reimplementing.** Constants `AUTO_APPLY = 0.85`, `SUGGEST = 0.55`. `norm()` = NFD diacritic-fold → lowercase → strip non-alnum → collapse spaces; light `singular()` on both sides; `scoreName` = **max** over the row's `name`, `normalized`, and every `alias`:
+
+| Condition | Score |
+|---|---|
+| exact normalized/name/alias (singular-agnostic) | **1.00** |
+| identical token set | 0.97 |
+| catalog ⊆ query, extras all pure-prep (`PREP_WORDS`) | 0.90 |
+| catalog ⊆ query, a distinctive extra ("chicken" ⊂ "chicken broth") | 0.72 |
+| query ⊆ catalog (mirror) | 0.88 / 0.70 |
+| partial overlap (Jaccard) | 0.50–0.84 (**never auto-applies**) |
+
+Tie-break: score ↓ → more query-token overlap (more specific) → shorter name. Policy: **≥0.85 auto-apply** (`ingredientId`+`ingredientName`, `wasAutoMatched=true`); **0.55–0.85 suggest** (top-3 "did you mean" chips); **<0.55 unmatched** (orange hint). `PREP_WORDS` (cheese, chopped, minced, large, lean, …) deliberately excludes shopping-relevant modifiers so "dried thyme" ≠ "fresh thyme" never collapse.
+
+**URL import flow.** Step 1 paste URL, live host feedback against the 11-site allowlist (currently hardcoded in both Swift and `parse.ts` — **source it from one place on web**; the server returns `url_not_supported` with `host`/`supported` anyway). Step 2 `functions.invoke('import-recipe', {url})`. Step 3 server: auth gate → dedupe/allowlist → SSRF-hardened fetch (re-validates every redirect hop) → extract JSON-LD Recipe (handles `@graph`/arrays/nesting) → `parseRecipeDraft` (pure): `kind` always `"separable"`, `eligibleSlots` always `[]`, nutrition mapped per-serving (null unless a calorie figure exists), amounts best-effort (`qtyCanonicalG`, 0 if unreadable), two always-on warnings ("Tag at least one meal slot", "Amounts are estimated…") → auto-match each line against the caller's visible catalog (best-effort; a read failure returns all lines unmatched). Step 4 **same Add-Recipe form in "Review Import" mode**: prefills title/servings/kind/sourceURL/macros/unit-system, opens auto-matched rows resolved (green), suggestions as one-tap chips, unmatched rows orange. Human must tag slots (never picked by planner otherwise), match unmatched ingredients, adjust amounts, then save via the same 3-insert spine.
+
+**Canonical-vs-display invariant.** `qty_canonical` + `unit (g|ml only)` are the single source of truth for grocery + macro math; `display_amount`/`display_unit` are display-only. `recipe_ingredient.name` stores the **catalog canonical name**; identity for grocery/allergy comes from `ingredient_id`. Port the `Units` table (`UnitConversion.swift`): weight→g (`g,kg,oz,lb`), volume→ml (`ml,l,tsp,tbsp,cup,floz`), count→nominal-g (`piece,clove,sprig,slice,stick,can`, never display-converted).
+
+**Detail / cook screen** — header + accuracy badge, metric/imperial toggle, ingredients, ordered steps (read-only).
+
+### 2.3 Plan generation + editing
+
+**Trigger model ("read-not-generate on visit").** Visiting the Plan tab **reads**; it **generates only on first-visit-of-an-ungenerated-week or explicit Regenerate**. Flow: `load()` early-returns if already loaded (tab re-appearance = zero network) → else `readThisWeek()` = direct `select` on `weekly_plan` by `kitchen_id` + `week_of = comingFridayUTC()` → row → loaded; nil → `generate()` (invokes `generate-plan`). Pull-to-refresh = `load(force:true)` = re-read, **not** regenerate. Regenerate button → confirm → `generate()`.
+
+> ⚠️ **Week-key duplication hazard.** The coming-Friday-UTC key is computed independently in `Backend.comingFridayUTC()` and `generate-plan/index.ts comingFriday()`. The read queries by the client's Friday; the function defaults to its own. **Reimplement `(5 - getUTCDay() + 7) % 7` (or "today if Friday") identically in JS and centralize it** — a 1-day skew silently produces "no plan → regenerate" loops. `generate-plan` accepts an explicit `weekOf` override.
+
+**Generation algorithm** (pure `generateWeeklyPlan()` in `_shared/generator.ts` — **deterministic; call the same TS core server-side rather than reimplement**). Pipeline:
+1. **Partition members** — `structured` (has resolved `dailyTarget`) vs `flexible` (affect only grocery qty via `eater_factor`).
+2. **Slot targets** — `SLOT_SHARES`: breakfast .20, snack1 .15, lunch .30, snack2 .05, dinner .30 (re-normalized when snack2 disabled; `snack2Enabled` hard-coded true).
+3. **Eligibility** — recipe eligible for a slot iff `eligible_slots` contains the slot AND not blocked. **Blocked** = anyone `never_again`'d it OR a **structural** ingredient marked `never`. **Allergies no longer hard-exclude** — they become slot warnings; a structural allergen is a strong scoring penalty (`W_ALLERGY=5.0`).
+4. **Scoring** — weighted sum: `macroFitScore` (protein double-weighted, W_MACRO 1.0) + `tasteScore` (W_TASTE 0.6) + favorite bonus (W_FAV 0.25) − structural-avoid penalty (W_AVOID 0.4) − structural-allergen (W_ALLERGY 5.0) − cooldown (W_COOLDOWN 1.5).
+5. **Cooldown/variety** — per-slot `BASE_COOLDOWN_DAYS` (breakfast 10, snack 7, lunch 21, dinner 35) × `kitchen.cooldown_multiplier` × (favorite ? 0.5 : 1); penalty eases linearly to 0 at window edge. **Two-tier select:** prefer off-cooldown pool; only if empty relax to full eligible pool + warn. Tiebreak: score ↓, `last_used_at` ↑ (null first), `use_count` ↑, `id` ↑.
+6. **Portioning** — mains scale per structured member to slot target, **anchored on protein** (kcal fallback for protein-free), clamped `[0.25, 3.0]`. `premixed` = exactly 1 serving each (gaps → snacks).
+7. **Snack gap-fill** — snacks selected for macro-profile fit vs each member's remaining daily energy gap, then **scaled by kcal**. Members within `SNACK_MEMBER_MIN_KCAL` (25) get no snack; aggregate gap below `SNACK1_MIN_GAP_KCAL` (50) / `SNACK2_MIN_GAP_KCAL` (120) leaves slot empty. snack1 first.
+8. **Grocery list** — per-serving qty × (Σ structured portions + Σ flexible `eater_factor`) × 7 days, consolidated by catalog `ingredient_id` first (normalized-name fallback), unit always in key; `appliedOmissions` dropped.
+9. **Reconciliation** — per structured member, `residual = dailyTarget − achievedTotal`, flagged `withinTolerance` at ±10% (`RECONCILE_TOLERANCE`).
+
+**Persistence** (`persistPlan`): **never clobbers an `approved` plan** (returns `skipped`); upserts on `(kitchen_id, week_of)`; stamps `recipe.last_used_at = week_of` (idempotent); bumps `use_count` **only on first draft** (never on regenerate). Uses `callerClient` (JWT, for the membership authz check only) + `serviceClient` (service role, load + persist).
+
+**Editing (all through `edit-plan` → pure `applyEdit()`).** **Deliberately LOCAL:** only the edited slot re-portions; other slots keep stored portions (a main swap does NOT re-fill snacks sized to the old gap — reconciliation surfaces the drift; the web UI must show it and must not "helpfully" re-fill). Any successful edit **reverts approved → draft**.
+- **`swapRecipe`** (filled OR empty slots): validates recipe belongs to kitchen (`PlanEditError`→400); warns if not tagged for slot but uses it; re-portions only that slot (main via `portionMain`; snack via gap vs all other slots' achieved, kcal-anchored); rebuilds reconciliation + grocery; writes `slots`, `grocery_list`, `warnings`, `status='draft'`, and stamps swapped-in recipe's `last_used_at = weekOf` (use_count untouched). UI: swap button → `SwapRecipeSheet` listing recipes grouped "Fits {slot}" vs "Other", searchable, + import-URL + add-custom paths (both return a new recipe id). Titles "Add {slot}" (empty) / "Swap {slot}" (filled).
+- **`addBackIngredient`** (filled slots only): removes an ingredient from `appliedOmissions`, flips its warning `resolution` omitted→keep. **Grocery-only — macros/portions unchanged.**
+
+**Approve** = **direct PostgREST** `update weekly_plan set status='approved'` (column-scoped grant), no function; optimistic local flip.
+
+### 2.4 Grocery
+
+**Derivation** — `buildGroceryList(slots, recipesById, flexible)` (port verbatim). Per non-empty slot: `structuredServings` = Σ `portions[].servings`; `flexServings` = Σ flexible members' `eaterFactor` (added to **every** slot incl. snacks); `totalServingsWeek = (structuredServings + flexServings) * 7` (skip ≤0). Build omission set from `slot.appliedOmissions.map(normalize)`. Per ingredient: skip if omitted; `qty = ing.qtyCanonicalG * totalServingsWeek`; consolidate into a Map keyed by:
+
+```
+groceryKey(ing) = ing.ingredientId ? `id:${ing.ingredientId}|${ing.unit}`
+                                    : `name:${normalize(ing.name)}|${ing.unit}`
+```
+
+Catalog-id first, `normalize(name)` (`.trim().toLowerCase()`) fallback; `id:`/`name:` prefixes prevent collision; **unit always in the key — `g` and `ml` never sum** (canonical is only ever g/ml; counts were converted to nominal grams upstream at import). Finalize: `Math.round` each `qtyCanonical`, sort alphabetically by `ingredient`. There is no unit aggregation beyond g-vs-ml (same ingredient in g in one recipe and ml in another → two lines).
+
+**Per-item state.** The whole list is one jsonb **array** on `weekly_plan.grocery_list` (bare array — unlike `slots`). **No separate per-item table, no checked/added flag, no "add custom item" affordance.** Edit quantity → mutate `qtyCanonical`+`unit` (`Units.toCanonical`) → persist. Remove ("Have it") → delete the line → persist. "I already have it" is modeled as deletion, not a flag. `persist()` PATCHes the **entire array** back (`weekly_plan.grocery_list`, filtered by `kitchen_id`+`week_of`) — whole-list overwrite, direct PostgREST (column-scoped grant), **not** through `edit-plan`. Read path decodes the stored array directly; the client does **not** re-run `buildGroceryList`. Display via unit-system conversion from `member.unit_pref` (default metric), client-side, within measurement type. **If web adds custom items or a checked flag, the merge below must be extended — today it silently drops anything not backed by a recipe ingredient.**
+
+**Diff-and-merge (preserve manual tweaks across plan edits).** Runs **only in `applyEdit`** (swap/add-back), never in generation. `mergeGroceryLists(stored, baseline, rebuilt)` — **port verbatim:**
+- `stored` = persisted `grocery_list` (user's hand-tuned). If missing / not an array → `null` → **full rebuild, no merge** (legacy back-compat — preserve this fallback).
+- `baseline` = `buildGroceryList` over **pre-edit** slots under the **current** snapshot.
+- `rebuilt` = `buildGroceryList` over **post-edit** slots under the **same** snapshot. Both go through `groceryView(...)` which filters each slot's portions to currently-structured members first (so members who became flexible aren't double-counted).
+
+Merge key `groceryLineKey(line)` = same format as `groceryKey` (`id:…|unit` or `name:normalize(ingredient)|unit`). Algorithm:
+1. `storedByKey` from `stored`, **skipping malformed lines** (qtyCanonical not a number, unit not a string, or ingredient not a string AND ingredientId falsy).
+2. `baselineByKey` from `baseline`.
+3. `merged = []`; **iterate `rebuilt` only**. Per line, key `k`:
+   - `base = baselineByKey.get(k)`. **Absent** → brand-new need from the edit → `merged.push(line)` (full qty).
+   - Else `delta = line.qtyCanonical - base.qtyCanonical`. `user = storedByKey.get(k)`.
+     - **user absent** (removed/never had) → only newly-added need resurfaces: `if (delta > 0) merged.push({...line, qtyCanonical: delta})`; `delta ≤ 0` → stays gone.
+     - **user present** → `qty = Math.round(user.qtyCanonical + delta)`; `if (qty > 0) merged.push({...line, qtyCanonical: qty})`; ≤0 dropped.
+4. Return `merged` (rebuilt already sorted; no re-sort).
+
+Consequences: untouched lines keep the user's edited qty; untouched removals stay removed; **any stored line whose key isn't in `rebuilt` is dropped** (why purely-manual items can't survive today). The merge never re-reconciles pre-existing drift — only lands this edit's delta. Persist: same `weekly_plan` row, `grocery_list = merged`, `warnings` recomputed fresh, `status='draft'`.
+
+---
+
+## 3. Proposed web IA (route map)
+
+Auth-gated shell mirroring `RootView` (`.loading` / `.signedOut` / `.signedInNoKitchen` / `.signedIn`). Modals map to intercepting/parallel routes (URL-addressable modal over parent, full page on hard load). `kitchenId`/`memberId` come from the resolved session, **not** the URL.
+
+```
+PUBLIC / AUTH
+  /signin                              → Sign in (Apple; add magic-link/Google for web)
+  /auth/callback                       → OAuth redirect handler (web-only; code → session)
+
+ONBOARDING (session, no kitchen → redirect here)
+  /onboarding                          → Onboarding, create mode
+  /onboarding?mode=join[&code=…]       → Onboarding, join mode (claim = in-page dialog)
+
+APP (session + kitchen; else redirect /signin or /onboarding; subtree keyed on kitchenId)
+  /                                    → redirect → /plan
+  /plan                                → WeeklyPlan ("This Week")
+  /plan/grocery                        → GroceryList              (modal over /plan)
+  /plan/[slot]/swap                    → SwapRecipe               (modal; slot ∈ breakfast|snack1|lunch|snack2|dinner)
+
+  /recipes                             → Recipe library list
+  /recipes/new                         → AddRecipe (manual)       (modal or page)
+  /recipes/import[?url=…]              → ImportRecipe             (modal or page)
+  /recipes/import/review               → AddRecipe ("Review Import", prefilled)
+  /recipes/[recipeId]                  → RecipeDetail (cook screen)
+
+  /settings                            → Settings (Household, Kitchen switcher if >1, Calories & macros, Units)
+  /settings/members/new                → AddMember                (modal)
+  /settings/invite                     → Invite                   (modal)
+  /settings/members/[memberId]         → MemberPreferences        (page — real push on iOS)
+  /settings/members/[memberId]/macros  → MemberMacros             (page; adults only)
+```
+
+Keep the **ingredient picker** a nested modal inside AddRecipe / MemberPreferences, not a top-level route. Settings sub-screens are true pushes → full pages. Add a **"Join a kitchen with a code"** action in `/settings` (the missing entry noted in §2.1).
+
+---
+
+## 4. Recommended build order (core loop first)
+
+**Tranche 0 — Foundations.** Supabase browser client singleton (URL + anon key). Auth-state machine + route guard (`resolveState` → `member` query). **Centralize the coming-Friday-UTC week key** in one module (§2.3 hazard). Port the `Units` conversion table. Decide server-side reuse of the pure TS cores (`generator.ts`, `editPlan.ts`, `engine.ts`) — strongly recommended over reimplementing.
+
+**Tranche 1 — Auth.** Sign in (Apple OAuth redirect + `/auth/callback`; add email/Google for browser reach). Session restore + sign-out (clear `preferredKitchenId`).
+
+**Tranche 2 — Kitchen bootstrap.** Onboarding create mode → `create-kitchen`; live calorie suggestion via `engine`. Route `.signedInNoKitchen` → `/onboarding`.
+
+**Tranche 3 — Recipes.** Library list; manual AddRecipe (3-insert spine, catalog substring search, `Units.toCanonical`); RecipeDetail.
+
+**Tranche 4 — Plan (read + generate).** `/plan` read-not-generate flow; render all 5 slots incl. **empty slots as first-class swappable placeholders**; daily target header; reconciliation/warnings surfaced.
+
+**Tranche 5 — Grocery.** Read stored array; quantity edit + "Have it" removal → whole-list PATCH; unit-system display from `member.unit_pref`; share/copy/print export.
+
+**Then the rest:**
+- **Plan edits** — SwapRecipe (`swapRecipe`) + add-back (`addBackIngredient`) via `edit-plan`; approve via direct PATCH. Grocery diff-and-merge is exercised here — port `mergeGroceryLists` verbatim.
+- **URL import** — ImportRecipe → `import-recipe` → Review mode (reuses AddRecipe). Source the allowlist from one place.
+- **Invites + kitchen switcher** — mint (client-side code + retry), copy/share, list/revoke; multi-membership switcher with subtree remount; **add "join another kitchen" entry**.
+- **Claim-login (case F)** — needsClaim modal + claim/create branches.
+- **Settings / profile editor** — MemberPreferences (rename, re-portion, allergy prefs, remove with guards), MemberMacros (bodyweight/activity/maintenance/phase/intensity), managed-member add, units toggle.
+- **verify-recipe** (optional) — surface accuracy badges; invoke to stamp verdicts.
+
+### Browser-vs-iOS differences to call out
+
+| Concern | iOS | Web |
+|---|---|---|
+| Sign in with Apple | native `signInWithIdToken` + hashed nonce | `signInWithOAuth` redirect + `/auth/callback`; needs Apple **Services ID** + return URL + domain verification (distinct from native App ID); `fullName` first-auth name-prefill differs (form-POST once). Add magic-link/Google. |
+| Session storage | Keychain | localStorage (supabase-js) |
+| Preferred kitchen | UserDefaults | localStorage (per-browser fine); **clear on sign-out** |
+| Invite share | share sheet, plain text w/ code | `navigator.clipboard` + copy button / `navigator.share` (feature-detect); optional join URL |
+| Claim dialog | `confirmationDialog` (action sheet) | modal/dialog |
+| Grocery export | ShareLink + **EventKit "Add to Reminders"** | **no EventKit** — share/copy/print the list |
+| Share-extension import | `mealplanner://import?url=` deep link | `/recipes/import?url=` query param |
+| Kitchen switch | `MainTabView.id(kitchenId)` rebuild | remount subtree `key={kitchenId}` |
+| Weight entry | HealthKit + manual | manual only |
+| Form attrs | `keyboardType`, `textContentType`, autocapitalization | `inputmode`, `autocomplete`, `autocapitalize` |
+
+---
+
+## 5. Open questions / risks
+
+1. **Week-key parity (highest risk).** The read path queries `week_of = client's coming-Friday-UTC`; `generate-plan` defaults to its own. A 1-day skew → perpetual "no plan → regenerate." Confirm one shared JS implementation of `(5 - getUTCDay() + 7) % 7` (today-if-Friday) and prefer passing an explicit `weekOf` to `generate-plan` from the same helper the read uses.
+
+2. **Sign in with Apple on web is nontrivial.** Requires a separate Apple **Services ID**, return URL, and domain verification, plus a redirect/callback route — none of which the native app needed. Confirm whether to stand this up or ship email magic-link / Google first (DEBUG email/password already proves the Supabase side).
+
+3. **No transactional recipe create.** The 3-insert spine can orphan a `recipe` on partial failure (inherited from iOS). Confirm whether to accept this or add an RPC/Edge Function wrapping all three in one transaction (backend change — outside "unchanged backend" if taken).
+
+4. **Manual search matches `name` only** — not `normalized`, not `aliases`. Confirm this quirk is intentional to preserve, or fix on web (a fix would surface catalog synonyms the iOS app doesn't).
+
+5. **Allowlist duplication.** The 11-site import allowlist is hardcoded in both Swift and `parse.ts` (standing TODO to serve from the API). Confirm a single source for web (the server already returns `url_not_supported`; the client list is only for pre-flight UX).
+
+6. **Grocery merge can't carry purely-manual items.** With no "add custom item" today, `mergeGroceryLists` drops any stored line absent from `rebuilt`. If web adds custom items or a checked-off boolean, the merge and the storage shape must be extended (carry stored keys absent from both baseline and rebuilt; add a flag field). Confirm whether these features are in web scope.
+
+7. **`generating` status is dead; Friday auto-gen cron is unbuilt.** No `pg_cron`/`cron.schedule` exists anywhere. Don't build web logic that waits on `generating`. Confirm whether web should trigger the Friday auto-gen (would require actually adding the cron; idempotent upsert makes it safe) or keep only first-visit + explicit Regenerate.
+
+8. **Local-edit reconciliation drift is intentional.** After a swap, other slots stay stale and reconciliation surfaces the residual. Confirm the web UI prominently shows reconciliation warnings and does **not** re-fill snacks — otherwise users perceive the plan as "wrong."
+
+9. **Pure-core reuse strategy.** The generator/editor/engine are pure, gram-tested TS. Confirm they'll be invoked server-side (call the existing Edge Functions, or run the same TS in the web backend) rather than reimplemented — reimplementing risks silent scoring/portioning/merge divergence from the tested behavior.
+
+10. **`weekly_plan.slots` is `{slots, reconciliation}`, not a bare array; `grocery_list` IS a bare array.** Easy to invert. Both read and edit paths must unwrap `.slots.slots`. Confirm the web DTO layer handles the asymmetry.
+
+11. **Kitchen-scoped (not self-scoped) writes.** Any member can edit any member's preferences/ratings/weights and any recipe in the kitchen. Confirm this shared-household model is intended for web (no per-user ownership UI restriction beyond the owner-delete guard).
+
+12. **Column-grant discipline.** Sending any server-only column (`recipe.accuracy_status/computed_macros/last_used_at/use_count`, `weekly_plan.generated_at/warnings`, `member.is_owner/user_id/kitchen_id`, or a global `ingredient` row) 403s. The web data layer must whitelist exactly the granted columns on every insert/update.

@@ -1,0 +1,252 @@
+// Data-access layer over PostgREST. Every write sends ONLY client-granted columns
+// (server-only columns like recipe.use_count / weekly_plan.generated_at would 403).
+// RLS scopes every row to the caller's kitchen(s); we still filter explicitly.
+
+import { supabase } from "./supabase";
+import type {
+  DishKind,
+  GroceryLineItem,
+  IngredientCatalog,
+  IngredientRole,
+  Macros,
+  MealSlot,
+  Member,
+  Recipe,
+  RecipeIngredient,
+  RecipeStep,
+  WeeklyPlan,
+} from "./types";
+
+// ---- memberships (auth state machine) ----
+
+export interface Membership {
+  memberId: string;
+  kitchenId: string;
+  kitchenName: string;
+}
+
+/** The kitchens THIS user belongs to (member rows with user_id = me), earliest first. */
+export async function listMyMemberships(userId: string): Promise<Membership[]> {
+  const { data, error } = await supabase
+    .from("member")
+    .select("id, kitchen_id, created_at, kitchen(name)")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []).map((r) => {
+    const row = r as unknown as {
+      id: string;
+      kitchen_id: string;
+      kitchen: { name: string } | null;
+    };
+    return {
+      memberId: row.id,
+      kitchenId: row.kitchen_id,
+      kitchenName: row.kitchen?.name ?? "Kitchen",
+    };
+  });
+}
+
+// ---- members ----
+
+/** Everyone in a kitchen (adults, children, managed members). */
+export async function listMembers(kitchenId: string): Promise<Member[]> {
+  const { data, error } = await supabase
+    .from("member")
+    .select("*")
+    .eq("kitchen_id", kitchenId)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as Member[];
+}
+
+// ---- recipes ----
+
+export async function listRecipes(kitchenId: string): Promise<Recipe[]> {
+  const { data, error } = await supabase
+    .from("recipe")
+    .select("*")
+    .eq("kitchen_id", kitchenId)
+    .order("title", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as Recipe[];
+}
+
+export interface RecipeDetail {
+  recipe: Recipe;
+  ingredients: RecipeIngredient[];
+  steps: RecipeStep[];
+}
+
+export async function getRecipeDetail(recipeId: string): Promise<RecipeDetail> {
+  const [rec, ings, steps] = await Promise.all([
+    supabase.from("recipe").select("*").eq("id", recipeId).single(),
+    supabase.from("recipe_ingredient").select("*").eq("recipe_id", recipeId),
+    supabase
+      .from("recipe_step")
+      .select("*")
+      .eq("recipe_id", recipeId)
+      .order("step_order", { ascending: true }),
+  ]);
+  if (rec.error) throw rec.error;
+  if (ings.error) throw ings.error;
+  if (steps.error) throw steps.error;
+  return {
+    recipe: rec.data as Recipe,
+    ingredients: (ings.data ?? []) as RecipeIngredient[],
+    steps: (steps.data ?? []) as RecipeStep[],
+  };
+}
+
+export interface NewRecipeIngredient {
+  ingredientId: string | null;
+  name: string;
+  qtyCanonical: number;
+  unit: "g" | "ml";
+  role: IngredientRole;
+  displayAmount: number | null;
+  displayUnit: string | null;
+}
+
+export interface NewRecipeInput {
+  kitchenId: string;
+  title: string;
+  servings: number;
+  kind: DishKind;
+  eligibleSlots: MealSlot[];
+  statedMacros: Macros | null;
+  sourceUrl: string | null;
+  ingredients: NewRecipeIngredient[];
+  steps: string[];
+}
+
+/** The save spine: 3 sequential inserts (recipe → ingredients → steps).
+ *  No transaction (mirrors iOS) — a partial failure can orphan a recipe row. */
+export async function insertRecipe(input: NewRecipeInput): Promise<string> {
+  const { data: rec, error: e1 } = await supabase
+    .from("recipe")
+    .insert({
+      kitchen_id: input.kitchenId,
+      title: input.title,
+      servings: input.servings,
+      kind: input.kind,
+      eligible_slots: input.eligibleSlots,
+      stated_macros: input.statedMacros,
+      source_url: input.sourceUrl,
+    })
+    .select("id")
+    .single();
+  if (e1) throw e1;
+  const recipeId = (rec as { id: string }).id;
+
+  if (input.ingredients.length) {
+    const { error: e2 } = await supabase.from("recipe_ingredient").insert(
+      input.ingredients.map((g) => ({
+        recipe_id: recipeId,
+        ingredient_id: g.ingredientId,
+        name: g.name,
+        qty_canonical: g.qtyCanonical,
+        unit: g.unit,
+        role: g.role,
+        display_amount: g.displayAmount,
+        display_unit: g.displayUnit,
+      })),
+    );
+    if (e2) throw e2;
+  }
+
+  if (input.steps.length) {
+    const { error: e3 } = await supabase.from("recipe_step").insert(
+      input.steps.map((text, idx) => ({
+        recipe_id: recipeId,
+        step_order: idx + 1,
+        text,
+      })),
+    );
+    if (e3) throw e3;
+  }
+  return recipeId;
+}
+
+// ---- ingredient catalog ----
+
+/** Substring search on `name` (matches iOS: NOT normalized, NOT aliases). */
+export async function searchIngredients(
+  query: string,
+): Promise<IngredientCatalog[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const { data, error } = await supabase
+    .from("ingredient")
+    .select("id, name, normalized, kitchen_id, aliases, category, created_at")
+    .ilike("name", `%${q}%`)
+    .order("name", { ascending: true })
+    .limit(25);
+  if (error) throw error;
+  return (data ?? []) as IngredientCatalog[];
+}
+
+/** Create a kitchen-local ingredient. INSERT requires a non-null kitchen_id you
+ *  belong to (globals are not client-insertable). Caller handles the 23505 dup. */
+export async function createKitchenIngredient(
+  kitchenId: string,
+  name: string,
+): Promise<IngredientCatalog> {
+  const trimmed = name.trim();
+  const { data, error } = await supabase
+    .from("ingredient")
+    .insert({
+      kitchen_id: kitchenId,
+      name: trimmed,
+      normalized: trimmed.toLowerCase(),
+    })
+    .select("id, name, normalized, kitchen_id, aliases, category, created_at")
+    .single();
+  if (error) throw error;
+  return data as IngredientCatalog;
+}
+
+// ---- weekly plan ----
+
+/** Read the plan for a (kitchen, week). Null when none exists yet. */
+export async function readWeekPlan(
+  kitchenId: string,
+  weekOf: string,
+): Promise<WeeklyPlan | null> {
+  const { data, error } = await supabase
+    .from("weekly_plan")
+    .select("*")
+    .eq("kitchen_id", kitchenId)
+    .eq("week_of", weekOf)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as WeeklyPlan) ?? null;
+}
+
+/** Approve a plan (direct PATCH — status is a client-granted column). */
+export async function approvePlan(
+  kitchenId: string,
+  weekOf: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("weekly_plan")
+    .update({ status: "approved" })
+    .eq("kitchen_id", kitchenId)
+    .eq("week_of", weekOf);
+  if (error) throw error;
+}
+
+/** Persist a hand-tuned grocery list (whole-array overwrite, direct PATCH). */
+export async function saveGroceryList(
+  kitchenId: string,
+  weekOf: string,
+  list: GroceryLineItem[],
+): Promise<void> {
+  const { error } = await supabase
+    .from("weekly_plan")
+    .update({ grocery_list: list })
+    .eq("kitchen_id", kitchenId)
+    .eq("week_of", weekOf);
+  if (error) throw error;
+}
