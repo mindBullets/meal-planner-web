@@ -29,8 +29,6 @@ function kcalOf(m: Macros): string {
 }
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
-/** Wide enough for the split panel? (Narrow screens navigate instead.) */
-const SPLIT_MIN_PX = 980;
 
 export function PlanPage() {
   const { activeKitchenId } = useKitchen();
@@ -51,7 +49,8 @@ export function PlanPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  // Inline expansion (reddit-style): which entry is open, as "slot:index".
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<MealSlot | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyChoices, setCopyChoices] = useState<
@@ -64,7 +63,7 @@ export function PlanPage() {
   );
 
   function gotoWeek(iso: string) {
-    setSelected(null);
+    setExpanded(null);
     setError(null);
     setNotice(null);
     setParams(iso === currentWeek ? {} : { week: iso }, { replace: false });
@@ -260,12 +259,11 @@ export function PlanPage() {
     }
   }
 
-  function openRecipe(e: React.MouseEvent, recipeId: string) {
-    // Desktop: preview in the split panel. Narrow screens: navigate (default).
-    if (globalThis.innerWidth >= SPLIT_MIN_PX) {
-      e.preventDefault();
-      setSelected(recipeId);
-    }
+  function toggleRecipe(e: React.MouseEvent, entryKey: string) {
+    // Cmd/ctrl/middle-click falls through to the link (full page in a new tab).
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    setExpanded((cur) => (cur === entryKey ? null : entryKey));
   }
 
   const weekQS = isCurrent ? "" : `?week=${weekOf}`;
@@ -415,8 +413,7 @@ export function PlanPage() {
           </div>
         )
         : (
-          <div className={"plan-layout" + (selected ? " with-panel" : "")}>
-            <div className="slots">
+          <div className="slots">
               {ALL_SLOTS.map((slotKey) => {
                 const entries = entriesByKey.get(slotKey) ?? [];
                 const primary = entries[0];
@@ -541,18 +538,30 @@ export function PlanPage() {
                             className="slot-title"
                             to={`/recipes/${primary!.recipeId}`}
                             draggable={canEdit}
-                            onClick={(e) => openRecipe(e, primary!.recipeId!)}
+                            aria-expanded={expanded === `${slotKey}:0`}
+                            onClick={(e) => toggleRecipe(e, `${slotKey}:0`)}
                             onDragStart={(e) => {
                               e.dataTransfer.setData("text/plain", slotKey);
                               e.dataTransfer.effectAllowed = "move";
                             }}
                             title={canEdit
-                              ? "Click to preview · drag to another meal"
-                              : undefined}
+                              ? "Click to expand · drag to another meal"
+                              : "Click to expand"}
                           >
                             {primary!.recipeTitle}
+                            <span className="caret" aria-hidden="true">
+                              {expanded === `${slotKey}:0` ? "▾" : "▸"}
+                            </span>
                           </Link>
                           {entryBody(primary!, true)}
+                          {expanded === `${slotKey}:0` && (
+                            <div className="inline-detail">
+                              <RecipeQuickView
+                                recipeId={primary!.recipeId!}
+                                onClose={() => setExpanded(null)}
+                              />
+                            </div>
+                          )}
                         </>
                       )}
                     {additions.map((s, i) => (
@@ -563,9 +572,16 @@ export function PlanPage() {
                               <Link
                                 className="slot-title extra"
                                 to={`/recipes/${s.recipeId}`}
-                                onClick={(e) => openRecipe(e, s.recipeId!)}
+                                aria-expanded={expanded === `${slotKey}:${i + 1}`}
+                                onClick={(e) =>
+                                  toggleRecipe(e, `${slotKey}:${i + 1}`)}
                               >
                                 {s.recipeTitle}
+                                <span className="caret" aria-hidden="true">
+                                  {expanded === `${slotKey}:${i + 1}`
+                                    ? "▾"
+                                    : "▸"}
+                                </span>
                               </Link>
                             )
                             : (
@@ -588,6 +604,14 @@ export function PlanPage() {
                           )}
                         </div>
                         {entryBody(s, false)}
+                        {expanded === `${slotKey}:${i + 1}` && s.recipeId && (
+                          <div className="inline-detail">
+                            <RecipeQuickView
+                              recipeId={s.recipeId}
+                              onClose={() => setExpanded(null)}
+                            />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -621,16 +645,6 @@ export function PlanPage() {
                   </p>
                 </section>
               )}
-            </div>
-
-            {selected && (
-              <aside className="plan-detail">
-                <RecipeQuickView
-                  recipeId={selected}
-                  onClose={() => setSelected(null)}
-                />
-              </aside>
-            )}
           </div>
         )}
 

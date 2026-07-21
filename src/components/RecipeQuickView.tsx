@@ -2,12 +2,11 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getRecipeDetail, type RecipeDetail } from "../lib/data";
 import { displayMeasure, type UnitSystem } from "../lib/units";
-import { SLOT_LABEL } from "../lib/types";
 import { sourceInfo } from "../lib/source";
 import { SkeletonRows } from "./Skeleton";
 
-/** Read-only recipe preview for the plan screen's split panel — click between
- *  recipes without leaving the plan. Heavy actions (edit/delete/verify) live
+/** Read-only recipe detail that expands IN PLACE under a plan dish (the dish
+ *  title above it stays the heading). Heavy actions (edit/delete/verify) live
  *  on the full page. */
 export function RecipeQuickView({
   recipeId,
@@ -38,17 +37,24 @@ export function RecipeQuickView({
   }, [recipeId]);
 
   if (error) return <p className="error">{error}</p>;
-  if (!detail) return <SkeletonRows count={4} />;
+  if (!detail) return <SkeletonRows count={3} />;
 
   const { recipe, ingredients, steps } = detail;
   const macros = recipe.computed_macros ?? recipe.stated_macros;
   const source = sourceInfo(recipe.source_url);
-  const slots = [...new Set(recipe.eligible_slots.map((s) => SLOT_LABEL[s]))];
 
   return (
     <div className="quickview">
       <div className="slot-head">
-        <h2 className="quickview-title">{recipe.title}</h2>
+        <span className="muted small">
+          {recipe.servings} servings
+          {macros
+            ? ` · ${Math.round(macros.kcal)} kcal · ${
+              Math.round(macros.proteinG)
+            }p / ${Math.round(macros.carbG)}c / ${Math.round(macros.fatG)}f`
+            : ""}
+          {source ? ` · ${source.label}` : ""}
+        </span>
         <div className="spacer" />
         <Link className="btn tiny secondary" to={`/recipes/${recipe.id}`}>
           Open
@@ -56,25 +62,13 @@ export function RecipeQuickView({
         <button
           type="button"
           className="icon-btn"
-          aria-label="Close preview"
+          aria-label="Collapse"
+          title="Collapse"
           onClick={onClose}
         >
-          ✕
+          ▴
         </button>
       </div>
-      <p className="muted small">
-        {recipe.servings} servings · {recipe.kind}
-        {slots.length ? ` · ${slots.join(", ")}` : ""}
-        {source ? ` · ${source.label}` : ""}
-      </p>
-
-      {macros && (
-        <p className="muted small">
-          Per serving: {Math.round(macros.kcal)} kcal ·{" "}
-          {Math.round(macros.proteinG)}p / {Math.round(macros.carbG)}c /{" "}
-          {Math.round(macros.fatG)}f
-        </p>
-      )}
 
       <h3 className="quickview-h">Ingredients</h3>
       <ul className="list">
