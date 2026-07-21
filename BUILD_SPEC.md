@@ -4,6 +4,8 @@
 
 Reimplement the existing SwiftUI iOS app as a web app against the **same Supabase backend, unchanged**. The backend (Postgres + RLS + PostgREST auto-API + Deno Edge Functions) is client-agnostic; the web app is "just another Supabase client." Only three things are genuinely iOS-specific and must be redone: **Sign in with Apple (native → web OAuth), session/preference storage (Keychain/UserDefaults → localStorage), and share affordances (iOS share sheet / EventKit → clipboard/URL/print).**
 
+> **Status — 2026-07-21: BUILT.** The web app is feature-complete and deploy-ready in its own repo (`meal-planner-web`). This doc is now the **as-implemented** reference. §1 (backend contract) is unchanged and remains the source of truth. §3 lists the **actual** routes, §4 the build status, §5 how each open question resolved, §6 the as-built architecture. Web auth shipped as **email/password + Google OAuth** (Apple-on-web was deferred).
+
 ---
 
 ## 1. Reused backend contract (the fixed contract)
@@ -251,63 +253,57 @@ Consequences: untouched lines keep the user's edited qty; untouched removals sta
 
 ---
 
-## 3. Proposed web IA (route map)
+## 3. Web IA — actual routes (as built)
 
-Auth-gated shell mirroring `RootView` (`.loading` / `.signedOut` / `.signedInNoKitchen` / `.signedIn`). Modals map to intercepting/parallel routes (URL-addressable modal over parent, full page on hard load). `kitchenId`/`memberId` come from the resolved session, **not** the URL.
+Plain client-side routes (react-router-dom v7), not modals. Guards: `RequireAuth` (session → else `/login`) and `RequireKitchen` (session + ≥1 membership → else `/login` or `/onboarding`), rendered as layout routes with `<Outlet/>`. `kitchenId`/`memberId` come from the resolved session (`KitchenContext`), **not** the URL. The in-app content subtree is keyed on `activeKitchenId`, so switching kitchens remounts it.
 
 ```
-PUBLIC / AUTH
-  /signin                              → Sign in (Apple; add magic-link/Google for web)
-  /auth/callback                       → OAuth redirect handler (web-only; code → session)
+/login                                Login (email/password + Continue with Google)
+/onboarding                           Onboarding (create-kitchen)          [auth, no kitchen]
 
-ONBOARDING (session, no kitchen → redirect here)
-  /onboarding                          → Onboarding, create mode
-  /onboarding?mode=join[&code=…]       → Onboarding, join mode (claim = in-page dialog)
+/  → redirect → /plan
+/plan                                 Weekly plan (read-not-generate; approve/regenerate)
+/plan/grocery                         Grocery list
+/plan/:slot/swap                      Swap/add a recipe into a slot (edit-plan)
 
-APP (session + kitchen; else redirect /signin or /onboarding; subtree keyed on kitchenId)
-  /                                    → redirect → /plan
-  /plan                                → WeeklyPlan ("This Week")
-  /plan/grocery                        → GroceryList              (modal over /plan)
-  /plan/[slot]/swap                    → SwapRecipe               (modal; slot ∈ breakfast|snack1|lunch|snack2|dinner)
+/recipes                              Recipe list (search + favorites-first + count)
+/recipes/new                          Add recipe (manual); also "Review import" via router state
+/recipes/import                       Import from a URL (allowlisted sites)
+/recipes/import-pdf                   Import from a PDF (NYT geometry parser)
+/recipes/:recipeId                    Recipe detail (units toggle, favorite, delete, USDA verify, source)
+/recipes/:recipeId/edit               Edit recipe (reuses the Add form in edit mode)
 
-  /recipes                             → Recipe library list
-  /recipes/new                         → AddRecipe (manual)       (modal or page)
-  /recipes/import[?url=…]              → ImportRecipe             (modal or page)
-  /recipes/import/review               → AddRecipe ("Review Import", prefilled)
-  /recipes/[recipeId]                  → RecipeDetail (cook screen)
-
-  /settings                            → Settings (Household, Kitchen switcher if >1, Calories & macros, Units)
-  /settings/members/new                → AddMember                (modal)
-  /settings/invite                     → Invite                   (modal)
-  /settings/members/[memberId]         → MemberPreferences        (page — real push on iOS)
-  /settings/members/[memberId]/macros  → MemberMacros             (page; adults only)
+/settings                             Settings (rename kitchen + switcher, unit pref, household, account)
+/settings/members                     Manage members (add / rename / re-portion / remove)
+/settings/members/:memberId           Member preferences / allergies
+/settings/members/:memberId/macros    Member macro targets (adults; live engine preview)
+/settings/members/:memberId/weight    Member weight log
+/settings/invite                      Mint / share / revoke invite codes
+/settings/join                        Join a kitchen by code (+ claim-login / case F)
 ```
 
-Keep the **ingredient picker** a nested modal inside AddRecipe / MemberPreferences, not a top-level route. Settings sub-screens are true pushes → full pages. Add a **"Join a kitchen with a code"** action in `/settings` (the missing entry noted in §2.1).
+The **ingredient picker** is an inline component inside AddRecipe / MemberPreferences (not a route). Navigation convention: a top-left breadcrumb (`BackLink` component) for back-nav; page actions on the right. Destructive actions use an in-app confirm modal (`useConfirm`), never `window.confirm`.
 
 ---
 
-## 4. Recommended build order (core loop first)
+## 4. Build status — COMPLETE
 
-**Tranche 0 — Foundations.** Supabase browser client singleton (URL + anon key). Auth-state machine + route guard (`resolveState` → `member` query). **Centralize the coming-Friday-UTC week key** in one module (§2.3 hazard). Port the `Units` conversion table. Decide server-side reuse of the pure TS cores (`generator.ts`, `editPlan.ts`, `engine.ts`) — strongly recommended over reimplementing.
+All tranches + follow-on features are built, tested, and pushed to `meal-planner-web@main`.
 
-**Tranche 1 — Auth.** Sign in (Apple OAuth redirect + `/auth/callback`; add email/Google for browser reach). Session restore + sign-out (clear `preferredKitchenId`).
+- ✅ **Foundations** — Supabase client singleton; auth + kitchen state machine + guards; centralized coming-Friday-UTC key (`lib/week.ts`); `Units` ported (`lib/units.ts`); pure cores REUSED server-side (web calls generate-plan / edit-plan / engine / import-recipe / verify-recipe / create-kitchen / redeem-invite — nothing reimplemented).
+- ✅ **Auth** — email/password + Google OAuth; session restore + sign-out (clears `preferredKitchenId`). Apple-on-web deferred.
+- ✅ **Kitchen bootstrap** — onboarding create-kitchen with live calorie suggestion via `engine`.
+- ✅ **Recipes** — list (search / favorites-first / count); manual AddRecipe (3-insert spine, catalog search, `toCanonical`); RecipeDetail; **Edit recipe**; favorite + delete.
+- ✅ **Plan** — read-not-generate; all 5 slots incl. empty placeholders; portions + reconciliation + warnings; approve; regenerate; **swap + add-back** via edit-plan.
+- ✅ **Grocery** — read stored array; qty edit + "Have it" removal → whole-list PATCH; unit-system display; copy export.
+- ✅ **URL import** — import-recipe → review (reuses AddRecipe); client + server doubled-URL repair.
+- ✅ **PDF import** — client pdf.js + a NYT-specific **geometry** parser (`lib/recipeText.ts` `parseNytPdf`); validated on real NYT PDFs.
+- ✅ **Invites + kitchen switcher**; **claim-login (case F)**.
+- ✅ **Settings / profile editor** — member add / rename / re-portion / remove (guards), preferences/allergies, macros (engine preview), weight log, unit pref, rename kitchen.
+- ✅ **verify-recipe** — accuracy badge + Verify button.
+- ✅ **Production** — code-split routes, SPA deploy config (`vercel.json` + `public/_redirects`), toasts, skeletons, error boundary, in-app confirm modal, a11y/focus-visible, responsive, favicon, breadcrumb nav, GitHub Actions CI, ~54 Vitest tests.
 
-**Tranche 2 — Kitchen bootstrap.** Onboarding create mode → `create-kitchen`; live calorie suggestion via `engine`. Route `.signedInNoKitchen` → `/onboarding`.
-
-**Tranche 3 — Recipes.** Library list; manual AddRecipe (3-insert spine, catalog substring search, `Units.toCanonical`); RecipeDetail.
-
-**Tranche 4 — Plan (read + generate).** `/plan` read-not-generate flow; render all 5 slots incl. **empty slots as first-class swappable placeholders**; daily target header; reconciliation/warnings surfaced.
-
-**Tranche 5 — Grocery.** Read stored array; quantity edit + "Have it" removal → whole-list PATCH; unit-system display from `member.unit_pref`; share/copy/print export.
-
-**Then the rest:**
-- **Plan edits** — SwapRecipe (`swapRecipe`) + add-back (`addBackIngredient`) via `edit-plan`; approve via direct PATCH. Grocery diff-and-merge is exercised here — port `mergeGroceryLists` verbatim.
-- **URL import** — ImportRecipe → `import-recipe` → Review mode (reuses AddRecipe). Source the allowlist from one place.
-- **Invites + kitchen switcher** — mint (client-side code + retry), copy/share, list/revoke; multi-membership switcher with subtree remount; **add "join another kitchen" entry**.
-- **Claim-login (case F)** — needsClaim modal + claim/create branches.
-- **Settings / profile editor** — MemberPreferences (rename, re-portion, allergy prefs, remove with guards), MemberMacros (bodyweight/activity/maintenance/phase/intensity), managed-member add, units toggle.
-- **verify-recipe** (optional) — surface accuracy badges; invoke to stamp verdicts.
+**Pending (user actions, not code):** enable the Google provider in Supabase (+ redirect URLs); deploy to a domain. Email confirmation is on for email/password signup (Google avoids it). Known gap: the recipe insert/update spine is not transactional (orphan risk on partial failure).
 
 ### Browser-vs-iOS differences to call out
 
@@ -327,6 +323,8 @@ Keep the **ingredient picker** a nested modal inside AddRecipe / MemberPreferenc
 ---
 
 ## 5. Open questions / risks
+
+> **Resolutions — 2026-07-21 build.** (1) week-key **RESOLVED** — one `lib/week.ts comingFridayUTC`, unit-tested, passes explicit `weekOf`. (2) Apple **DEFERRED** — shipped email/password + Google. (3) transactional create **ACCEPTED/open** (orphan risk remains). (4) name-only search **KEPT**. (5) allowlist mirrored in `lib/allowlist.ts` (client pre-flight only). (6) **N/A** — no custom grocery items / checkoff added. (7) `generating`/cron **NOT built** — read-not-generate + explicit Regenerate only. (8) reconciliation drift **HANDLED** — warnings + per-member reconciliation shown; snacks not re-filled. (9) pure cores **REUSED** via edge functions (no reimplementation). (10) `slots` object vs `grocery_list` array **HANDLED** in `lib/types.ts` + read/edit paths. (11) kitchen-scoped writes **KEPT** (shared-household; owner-delete guard only). *(Original risks retained below for context.)*
 
 1. **Week-key parity (highest risk).** The read path queries `week_of = client's coming-Friday-UTC`; `generate-plan` defaults to its own. A 1-day skew → perpetual "no plan → regenerate." Confirm one shared JS implementation of `(5 - getUTCDay() + 7) % 7` (today-if-Friday) and prefer passing an explicit `weekOf` to `generate-plan` from the same helper the read uses.
 
@@ -349,5 +347,34 @@ Keep the **ingredient picker** a nested modal inside AddRecipe / MemberPreferenc
 10. **`weekly_plan.slots` is `{slots, reconciliation}`, not a bare array; `grocery_list` IS a bare array.** Easy to invert. Both read and edit paths must unwrap `.slots.slots`. Confirm the web DTO layer handles the asymmetry.
 
 11. **Kitchen-scoped (not self-scoped) writes.** Any member can edit any member's preferences/ratings/weights and any recipe in the kitchen. Confirm this shared-household model is intended for web (no per-user ownership UI restriction beyond the owner-delete guard).
+
+---
+
+## 6. As-built architecture
+
+Repo: `git@github.com:mindBullets/meal-planner-web.git` (its own repo; lives at `web/` in the monorepo working tree but is gitignored there). Vite 6 + React 19 + TypeScript SPA.
+
+```
+src/
+  lib/
+    supabase.ts     browser client singleton (publishable key)
+    types.ts        domain + jsonb shapes (StoredSlots {slots,reconciliation} asymmetry lives here)
+    week.ts         comingFridayUTC (== generate-plan) + addDaysISO + weekLabel
+    units.ts        conversion, ported from UnitConversion.swift
+    functions.ts    typed edge-fn wrappers (FnError-normalized)
+    data.ts         PostgREST access (sends only client-granted columns; insert/updateRecipe spine)
+    allowlist.ts    import allowlist + dedupePastedUrl (mirrors parse.ts)
+    grocery.ts      groceryLineKey (consolidation key)
+    pdf.ts          extractPdfItems (positioned pdf.js text runs)
+    recipeText.ts   ⭐ parseNytPdf — NYT-geometry parser AND the single AI swap-point
+    AuthContext / KitchenContext / ToastContext / ConfirmContext
+  components/
+    IngredientPicker · Skeleton · ErrorBoundary · BackLink
+  routes/           one file per route (see §3)
+```
+
+**⭐ AI swap-point.** `lib/recipeText.ts parseNytPdf(items)` is the ONE function to replace with a Claude edge-function call to get AI parsing + macro estimation (works for PDF, pasted text, or any URL) — no caller changes. Today macros come from **"Verify with USDA"** after saving (NYT PDFs carry none).
+
+**Verified live** (pilot `pilot@example.com` / `pilot-pass-12345`, "Pilot Kitchen"): login, plan generate+render, settings, recipes list/search, add + edit recipe, catalog search, both confirm modals, and PDF import (parser validated on the real NYT curry + pork-chop PDFs — 11 & 5 ingredients).
 
 12. **Column-grant discipline.** Sending any server-only column (`recipe.accuracy_status/computed_macros/last_used_at/use_count`, `weekly_plan.generated_at/warnings`, `member.is_owner/user_id/kitchen_id`, or a global `ingredient` row) 403s. The web data layer must whitelist exactly the granted columns on every insert/update.
