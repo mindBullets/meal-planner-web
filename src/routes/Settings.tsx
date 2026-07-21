@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { useKitchen } from "../lib/KitchenContext";
 import { listMembers } from "../lib/data";
@@ -61,6 +62,14 @@ export function SettingsPage() {
               ))}
             </ul>
           )}
+        <div className="row" style={{ gap: 8 }}>
+          <Link className="btn secondary" to="/settings/invite">
+            Invite someone
+          </Link>
+          <Link className="btn secondary" to="/settings/join">
+            Join a kitchen
+          </Link>
+        </div>
         <p className="muted small">Adding & editing members is coming next.</p>
       </section>
 

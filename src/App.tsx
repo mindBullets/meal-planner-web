@@ -11,6 +11,8 @@ import { AddRecipePage } from "./routes/AddRecipe";
 import { ImportRecipePage } from "./routes/ImportRecipe";
 import { RecipeDetailPage } from "./routes/RecipeDetail";
 import { SettingsPage } from "./routes/Settings";
+import { InvitePage } from "./routes/Invite";
+import { JoinKitchenPage } from "./routes/JoinKitchen";
 
 export function App() {
   return (
@@ -35,6 +37,8 @@ export function App() {
             <Route path="/recipes/import" element={<ImportRecipePage />} />
             <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/invite" element={<InvitePage />} />
+            <Route path="/settings/join" element={<JoinKitchenPage />} />
           </Route>
         </Route>
 

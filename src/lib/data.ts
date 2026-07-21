@@ -11,6 +11,7 @@ import type {
   Macros,
   MealSlot,
   Member,
+  MemberRole,
   Recipe,
   RecipeIngredient,
   RecipeStep,
@@ -248,5 +249,67 @@ export async function saveGroceryList(
     .update({ grocery_list: list })
     .eq("kitchen_id", kitchenId)
     .eq("week_of", weekOf);
+  if (error) throw error;
+}
+
+// ---- invites ----
+
+export interface Invite {
+  id: string;
+  kitchen_id: string;
+  code: string;
+  role: MemberRole;
+  expires_at: string;
+  created_at: string;
+}
+
+// Unambiguous alphabet (no I/O/0/1/etc.) — matches the iOS mint.
+const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+function genCode(len = 8): string {
+  const bytes = new Uint32Array(len);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    out += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+  }
+  return out;
+}
+
+export async function listInvites(kitchenId: string): Promise<Invite[]> {
+  const { data, error } = await supabase
+    .from("invite")
+    .select("*")
+    .eq("kitchen_id", kitchenId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as Invite[];
+}
+
+/** Mint an invite: client-side code, 7-day expiry, retry ≤3× on a 23505 collision. */
+export async function createInvite(
+  kitchenId: string,
+  role: MemberRole,
+): Promise<Invite> {
+  const expiresAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await supabase
+      .from("invite")
+      .insert({
+        kitchen_id: kitchenId,
+        code: genCode(8),
+        role,
+        expires_at: expiresAt,
+      })
+      .select("*")
+      .single();
+    if (!error) return data as Invite;
+    if ((error as { code?: string }).code !== "23505") throw error;
+  }
+  throw new Error("Couldn't generate a unique code — please try again.");
+}
+
+export async function deleteInvite(id: string): Promise<void> {
+  const { error } = await supabase.from("invite").delete().eq("id", id);
   if (error) throw error;
 }
