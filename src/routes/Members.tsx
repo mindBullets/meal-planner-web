@@ -141,6 +141,14 @@ function MemberRow({
       <Link className="btn tiny secondary" to={`/settings/members/${member.id}`}>
         Preferences
       </Link>
+      {member.role === "adult" && (
+        <Link
+          className="btn tiny secondary"
+          to={`/settings/members/${member.id}/macros`}
+        >
+          Macros
+        </Link>
+      )}
       <button className="btn tiny secondary" onClick={() => setEditing(true)}>
         Edit
       </button>

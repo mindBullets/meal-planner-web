@@ -15,6 +15,7 @@ import { InvitePage } from "./routes/Invite";
 import { JoinKitchenPage } from "./routes/JoinKitchen";
 import { MembersPage } from "./routes/Members";
 import { MemberPreferencesPage } from "./routes/MemberPreferences";
+import { MemberMacrosPage } from "./routes/MemberMacros";
 
 export function App() {
   return (
@@ -43,6 +44,10 @@ export function App() {
             <Route
               path="/settings/members/:memberId"
               element={<MemberPreferencesPage />}
+            />
+            <Route
+              path="/settings/members/:memberId/macros"
+              element={<MemberMacrosPage />}
             />
             <Route path="/settings/invite" element={<InvitePage />} />
             <Route path="/settings/join" element={<JoinKitchenPage />} />

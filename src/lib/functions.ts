@@ -7,8 +7,10 @@ import { addDaysISO, comingFridayUTC } from "./week";
 import type {
   ActivityLevel,
   GroceryLineItem,
+  Macros,
   MealSlot,
   MemberReconciliation,
+  PhaseType,
   SlotAssignment,
 } from "./types";
 
@@ -183,5 +185,22 @@ export function suggestMaintenance(bodyweightG: number, activity: ActivityLevel)
   return callFn<{ maintenanceKcal: number }>("engine", {
     op: "suggestMaintenance",
     input: { bodyweightG, activity },
+  });
+}
+
+export interface ComputeMacrosInput {
+  maintenanceKcal: number;
+  phase: PhaseType;
+  aggressiveness: number;
+  protein:
+    | { mode: "anchor"; bodyweightG: number }
+    | { mode: "manual"; proteinG: number };
+  carbFatRatio: { carb: number; fat: number };
+}
+
+export function computeMacros(input: ComputeMacrosInput) {
+  return callFn<{ targets: Macros; warnings: string[] }>("engine", {
+    op: "computeMacros",
+    input,
   });
 }
