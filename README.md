@@ -1,5 +1,7 @@
 # Meal Planner — Web
 
+[![CI](https://github.com/mindBullets/meal-planner-web/actions/workflows/ci.yml/badge.svg)](https://github.com/mindBullets/meal-planner-web/actions/workflows/ci.yml)
+
 A Vite + React + TypeScript web client for the family meal-planner. It talks
 directly to the existing **Supabase** backend (Postgres + RLS + Edge Functions) —
 the same backend the iOS app uses, unchanged. The browser is "just another
