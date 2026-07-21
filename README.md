@@ -7,6 +7,29 @@ directly to the existing **Supabase** backend (Postgres + RLS + Edge Functions) 
 the same backend the iOS app uses, unchanged. The browser is "just another
 Supabase client": every read/write is authorized by the caller's session + RLS.
 
+## Features
+
+- **Auth & onboarding** — email/password sign-in, create your kitchen with a
+  live calorie suggestion, multi-kitchen switcher.
+- **Members** — add managed members (no login), rename / re-portion / remove
+  (owner + self guarded), per-member allergies & preferences, macro targets
+  with a live engine preview, and a weight log.
+- **Invites** — mint & share codes, redeem to join, claim an existing profile
+  (claim-login / "case F").
+- **Recipes** — searchable list (favorites first), manual add with a catalog
+  ingredient picker + unit→canonical conversion, **URL import** from supported
+  sites (auto-matched ingredients + review), and a detail view with a
+  metric/imperial toggle, favorite/delete, USDA verify, and a source link.
+- **Weekly plan** — reads this week and generates on first visit
+  (read-not-generate), per-person portions + daily-target reconciliation,
+  approve / regenerate, swap a meal (incl. empty slots), and add back omitted
+  ingredients — all via the reused `generate-plan` / `edit-plan` functions.
+- **Grocery list** — from the plan, edit quantities, "have it" removal, unit
+  toggle, and copy to clipboard.
+- **Built for production** — code-split routes, SPA deploy config, toasts,
+  loading skeletons, error boundary, keyboard/`a11y` pass, responsive, GitHub
+  Actions CI, and a Vitest suite for the pure helpers.
+
 ## Stack
 
 - **Vite 6 + React 19 + TypeScript** (SPA — a static bundle, deployable anywhere)
