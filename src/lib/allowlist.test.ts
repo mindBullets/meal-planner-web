@@ -62,6 +62,11 @@ describe("dedupePastedUrl", () => {
     expect(dedupePastedUrl(withParam)).toBe(withParam);
   });
 
+  it("leaves a hash-fragment-embedded scheme alone", () => {
+    const withHash = "https://recipetineats.com/x#go=https://recipetineats.com/y";
+    expect(dedupePastedUrl(withHash)).toBe(withHash);
+  });
+
   it("a repaired doubled paste is supported and points at the right host", () => {
     const one = "https://downshiftology.com/recipes/egg-muffins/";
     const repaired = dedupePastedUrl(one + one);

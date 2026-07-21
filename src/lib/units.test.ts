@@ -48,6 +48,11 @@ describe("convert", () => {
     expect(convert(5, "clove", "imperial")).toEqual({ amount: 5, unit: "clove" });
   });
 
+  it("count units are returned unchanged in either system", () => {
+    expect(convert(3, "can", "metric")).toEqual({ amount: 3, unit: "can" });
+    expect(convert(2, "slice", "imperial")).toEqual({ amount: 2, unit: "slice" });
+  });
+
   it("round-trips lb → g → lb", () => {
     const g = toCanonical(2, "lb"); // { qty: 907.184, unit: "g" }
     const back = convert(g.qty, g.unit, "imperial");
