@@ -28,6 +28,25 @@ npm run typecheck  # tsc --noEmit
 npm run preview    # serve the built bundle
 ```
 
+## Deploy (your own domain)
+
+It's a static bundle — host it anywhere. Because it's a single-page app, the
+host must serve `index.html` for every path, or deep links like `/recipes` will
+404 on refresh. Configs for that are already included:
+
+- **Vercel** — import the repo; it auto-detects Vite (build `npm run build`,
+  output `dist`). `vercel.json` adds the SPA rewrite. Add your domain under
+  Project → Settings → Domains and point DNS as shown.
+- **Netlify / Cloudflare Pages** — build `npm run build`, publish `dist`.
+  `public/_redirects` (copied into `dist`) provides the SPA fallback. Add your
+  custom domain in the dashboard.
+- **Any static host / nginx** — serve `dist/` with a fallback so unknown paths
+  return `index.html` (e.g. nginx `try_files $uri /index.html;`).
+
+The client config is baked in from the committed `.env` at build time (the
+values are client-safe). To point a deploy at a different Supabase project, set
+`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` in the host's environment.
+
 ## Auth
 
 Email + password (Sign in with Apple / OAuth can be added later as a provider

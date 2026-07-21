@@ -1,0 +1,3 @@
+# SPA fallback for Netlify & Cloudflare Pages: serve index.html for any path so
+# client-side routes (e.g. /recipes, /settings/members) don't 404 on hard load.
+/*    /index.html   200
