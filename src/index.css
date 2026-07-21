@@ -475,6 +475,15 @@ textarea {
   color: var(--brand);
 }
 
+.star {
+  color: #e0a924;
+}
+
+.btn.fav-on {
+  color: #e0a924;
+  border-color: #e0a924;
+}
+
 .macro-preview {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

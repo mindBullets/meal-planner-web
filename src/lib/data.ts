@@ -224,6 +224,24 @@ export async function getRecipeDetail(recipeId: string): Promise<RecipeDetail> {
   };
 }
 
+export async function setRecipeFavorite(
+  id: string,
+  favorite: boolean,
+): Promise<void> {
+  const { error } = await supabase
+    .from("recipe")
+    .update({ is_favorite: favorite })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+/** Delete a recipe. Its ingredients + steps cascade; plan slots that referenced
+ *  it keep the stored title until the next regenerate. */
+export async function deleteRecipe(id: string): Promise<void> {
+  const { error } = await supabase.from("recipe").delete().eq("id", id);
+  if (error) throw error;
+}
+
 export interface NewRecipeIngredient {
   ingredientId: string | null;
   name: string;

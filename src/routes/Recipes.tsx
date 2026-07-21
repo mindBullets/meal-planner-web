@@ -53,7 +53,10 @@ export function RecipesPage() {
               return (
                 <li key={r.id} className="list-row">
                   <Link to={`/recipes/${r.id}`} className="grow">
-                    <strong>{r.title}</strong>
+                    <strong>
+                      {r.is_favorite && <span className="star">★ </span>}
+                      {r.title}
+                    </strong>
                     <span className="muted small">{" · "}{r.servings} servings</span>
                   </Link>
                   <span className="muted small">
