@@ -147,7 +147,8 @@ button.link:hover {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 12px 20px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -232,7 +233,8 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .page h1 {
@@ -269,7 +271,8 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--border);
 }
@@ -512,6 +515,38 @@ textarea {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
+}
+
+/* responsive */
+@media (max-width: 600px) {
+  .content {
+    padding: 16px 14px;
+  }
+
+  .topbar {
+    padding: 10px 14px;
+  }
+
+  /* keep the top bar compact — drop the email, nav + sign out remain */
+  .topbar .small {
+    display: none;
+  }
+
+  .page h1 {
+    font-size: 21px;
+  }
+
+  .macro-preview {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .ingredient-row .amt {
+    width: 64px;
+  }
+
+  .ingredient-row .unit {
+    width: 84px;
+  }
 }
 
 .pref-dot {
