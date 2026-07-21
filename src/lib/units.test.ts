@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import {
+  convert,
+  displayMeasure,
+  formatAmount,
+  toCanonical,
+  unitLabel,
+} from "./units";
+
+describe("toCanonical", () => {
+  it("maps weight units to grams", () => {
+    expect(toCanonical(1, "kg")).toEqual({ qty: 1000, unit: "g" });
+    expect(toCanonical(1, "lb")).toEqual({ qty: 453.592, unit: "g" });
+    expect(toCanonical(2, "g")).toEqual({ qty: 2, unit: "g" });
+  });
+
+  it("maps volume units to millilitres", () => {
+    expect(toCanonical(1, "cup")).toEqual({ qty: 236.588, unit: "ml" });
+    expect(toCanonical(1, "l")).toEqual({ qty: 1000, unit: "ml" });
+  });
+
+  it("maps count units to nominal grams", () => {
+    expect(toCanonical(1, "clove")).toEqual({ qty: 5, unit: "g" });
+    expect(toCanonical(2, "can")).toEqual({ qty: 800, unit: "g" });
+  });
+
+  it("falls back to grams for an unknown unit", () => {
+    expect(toCanonical(3, "handful")).toEqual({ qty: 3, unit: "g" });
+  });
+});
+
+describe("convert", () => {
+  it("leaves a value in its own system unchanged", () => {
+    expect(convert(1000, "g", "metric")).toEqual({ amount: 1000, unit: "g" });
+  });
+
+  it("converts grams to the best imperial weight unit", () => {
+    expect(convert(453.592, "g", "imperial")).toEqual({ amount: 1, unit: "lb" });
+  });
+
+  it("never converts count units", () => {
+    expect(convert(5, "clove", "imperial")).toEqual({ amount: 5, unit: "clove" });
+  });
+
+  it("round-trips lb → g → lb", () => {
+    const g = toCanonical(2, "lb"); // { qty: 907.184, unit: "g" }
+    const back = convert(g.qty, g.unit, "imperial");
+    expect(back.unit).toBe("lb");
+    expect(back.amount).toBeCloseTo(2, 5);
+  });
+});
+
+describe("formatAmount", () => {
+  it("drops a trailing .0 and rounds to 2 dp", () => {
+    expect(formatAmount(1)).toBe("1");
+    expect(formatAmount(1.0)).toBe("1");
+    expect(formatAmount(1.65)).toBe("1.65");
+    expect(formatAmount(2.20462)).toBe("2.2");
+  });
+});
+
+describe("displayMeasure / unitLabel", () => {
+  it("renders an amount in the requested system", () => {
+    expect(displayMeasure(453.592, "g", "imperial")).toBe("1 lb");
+    expect(displayMeasure(1000, "ml", "metric")).toBe("1000 ml");
+  });
+
+  it("pretty-prints fl oz", () => {
+    expect(unitLabel("floz")).toBe("fl oz");
+    expect(unitLabel("g")).toBe("g");
+  });
+});
