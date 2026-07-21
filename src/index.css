@@ -135,6 +135,22 @@ button.link:hover {
   font-size: 13px;
 }
 
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.or-divider::before,
+.or-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
 .notice {
   font-size: 13px;
   color: var(--brand);

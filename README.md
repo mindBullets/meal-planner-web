@@ -74,11 +74,15 @@ values are client-safe). To point a deploy at a different Supabase project, set
 
 ## Auth
 
-Email + password (Sign in with Apple / OAuth can be added later as a provider
-config, not a rewrite). Note: the Supabase project currently **requires email
-confirmation** for new sign-ups — a new account isn't logged in until the emailed
-link is clicked. Turn off "Confirm email" in the Supabase dashboard for
-frictionless local testing.
+Email + password, plus **Continue with Google**. Two Supabase dashboard steps
+enable Google: (1) Authentication → Providers → **Google** (add a Google Cloud
+OAuth client id + secret), and (2) Authentication → URL Configuration → add your
+redirect URLs (`http://localhost:5173` and your production domain). Until the
+provider is enabled the button returns "provider not enabled".
+
+Note: email/password sign-up currently **requires email confirmation** — a new
+account isn't logged in until the emailed link is clicked. Turn off "Confirm
+email" in the Supabase dashboard for frictionless testing (or just use Google).
 
 ## Layout
 
