@@ -529,3 +529,88 @@ textarea {
   border-radius: 5px;
   padding: 1px 5px;
 }
+
+/* weekly plan */
+.slots {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.slot {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.slot.empty-slot {
+  border-style: dashed;
+  background: transparent;
+}
+
+.slot-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slot-name {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.slot-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.portions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.portions li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.badge.ok {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+.badge.warn-badge {
+  color: #b8860b;
+  border-color: #d9a441;
+}
+
+.panel.warn {
+  border-color: #d9a441;
+  background: color-mix(in srgb, #d9a441 8%, transparent);
+}
+
+.bullets {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.allergen {
+  color: #b8860b;
+}
