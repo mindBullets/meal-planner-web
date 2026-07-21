@@ -121,7 +121,17 @@ export function MemberPreferencesPage() {
     <div className="page">
       <div className="page-head">
         <h1>{member.name}'s preferences</h1>
-        <Link className="btn secondary" to="/settings/members">← Household</Link>
+        <div className="row" style={{ gap: 8 }}>
+          <Link
+            className="btn tiny secondary"
+            to={`/settings/members/${member.id}/weight`}
+          >
+            Weight log
+          </Link>
+          <Link className="btn tiny secondary" to="/settings/members">
+            ← Household
+          </Link>
+        </div>
       </div>
 
       {error && <div className="error">{error}</div>}

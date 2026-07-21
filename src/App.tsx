@@ -50,6 +50,9 @@ const MemberPreferencesPage = lazy(() =>
 const MemberMacrosPage = lazy(() =>
   import("./routes/MemberMacros").then((m) => ({ default: m.MemberMacrosPage }))
 );
+const WeightLogPage = lazy(() =>
+  import("./routes/WeightLog").then((m) => ({ default: m.WeightLogPage }))
+);
 
 export function App() {
   return (
@@ -83,6 +86,10 @@ export function App() {
               <Route
                 path="/settings/members/:memberId/macros"
                 element={<MemberMacrosPage />}
+              />
+              <Route
+                path="/settings/members/:memberId/weight"
+                element={<WeightLogPage />}
               />
               <Route path="/settings/invite" element={<InvitePage />} />
               <Route path="/settings/join" element={<JoinKitchenPage />} />

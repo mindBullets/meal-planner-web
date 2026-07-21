@@ -198,6 +198,50 @@ export async function deletePreference(id: string): Promise<void> {
   if (error) throw error;
 }
 
+// ---- weight entries ----
+
+export interface WeightEntry {
+  id: string;
+  member_id: string;
+  entry_date: string; // YYYY-MM-DD
+  value_g: number;
+  source: string;
+}
+
+export async function listWeightEntries(
+  memberId: string,
+  limit = 30,
+): Promise<WeightEntry[]> {
+  const { data, error } = await supabase
+    .from("weight_entry")
+    .select("*")
+    .eq("member_id", memberId)
+    .order("entry_date", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as WeightEntry[];
+}
+
+/** Log a manual weight for a date (upsert — re-logging the same day overwrites). */
+export async function logWeight(
+  memberId: string,
+  entryDate: string,
+  valueG: number,
+): Promise<void> {
+  const { error } = await supabase
+    .from("weight_entry")
+    .upsert(
+      { member_id: memberId, entry_date: entryDate, value_g: valueG, source: "manual" },
+      { onConflict: "member_id,entry_date,source" },
+    );
+  if (error) throw error;
+}
+
+export async function deleteWeightEntry(id: string): Promise<void> {
+  const { error } = await supabase.from("weight_entry").delete().eq("id", id);
+  if (error) throw error;
+}
+
 // ---- recipes ----
 
 export async function listRecipes(kitchenId: string): Promise<Recipe[]> {
