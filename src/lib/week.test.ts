@@ -37,4 +37,12 @@ describe("weekLabel", () => {
   it("includes the day of month", () => {
     expect(weekLabel("2026-07-24")).toContain("24");
   });
+
+  it("includes the month abbreviation", () => {
+    expect(weekLabel("2026-07-24")).toMatch(/Jul/);
+  });
+
+  it("differs for different weeks", () => {
+    expect(weekLabel("2026-07-24")).not.toBe(weekLabel("2026-08-07"));
+  });
 });

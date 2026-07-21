@@ -12,16 +12,8 @@ import {
   type UnitSystem,
   unitLabel,
 } from "../lib/units";
+import { groceryLineKey as lineKey } from "../lib/grocery";
 import type { GroceryLineItem } from "../lib/types";
-
-/** Same consolidation key the generator/merge use (id first, then normalized
- *  name; unit always in the key so g and ml never collide). */
-function lineKey(l: GroceryLineItem): string {
-  const base = l.ingredientId
-    ? `id:${l.ingredientId}`
-    : `name:${l.ingredient.trim().toLowerCase()}`;
-  return `${base}|${l.unit}`;
-}
 
 export function GroceryPage() {
   const { activeKitchenId, activeMemberId } = useKitchen();

@@ -50,6 +50,25 @@ describe("convert", () => {
   });
 });
 
+describe("convert bestUnit thresholds", () => {
+  it("buckets ml into imperial volume units at the boundaries", () => {
+    expect(convert(236, "ml", "imperial").unit).toBe("cup");
+    expect(convert(30, "ml", "imperial").unit).toBe("floz");
+    expect(convert(15, "ml", "imperial").unit).toBe("tbsp");
+    expect(convert(14, "ml", "imperial").unit).toBe("tsp");
+  });
+
+  it("buckets a heavy imperial weight into kg when converting to metric", () => {
+    expect(convert(3, "lb", "metric").unit).toBe("kg"); // ~1360 g ≥ 1000
+    expect(convert(1, "lb", "metric").unit).toBe("g"); // ~454 g < 1000
+  });
+
+  it("leaves same-system values unchanged (no re-bucketing g→kg)", () => {
+    expect(convert(1500, "g", "metric")).toEqual({ amount: 1500, unit: "g" });
+    expect(convert(1500, "ml", "metric")).toEqual({ amount: 1500, unit: "ml" });
+  });
+});
+
 describe("formatAmount", () => {
   it("drops a trailing .0 and rounds to 2 dp", () => {
     expect(formatAmount(1)).toBe("1");
