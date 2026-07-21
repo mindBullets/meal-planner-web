@@ -957,6 +957,27 @@ textarea {
   gap: 8px;
 }
 
+.week-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.week-select {
+  padding: 4px 8px;
+  font-size: var(--text-label);
+  border-radius: 7px;
+  color: var(--muted);
+  border-color: var(--hairline);
+  background: transparent;
+}
+
+.week-select:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
 .week-nav h1 {
   min-width: 0;
 }

@@ -52,6 +52,7 @@ export function PlanPage() {
   // Inline expansion (reddit-style): which entry is open, as "slot:index".
   const [expanded, setExpanded] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<MealSlot | null>(null);
+  const [plannedWeeks, setPlannedWeeks] = useState<Set<string>>(new Set());
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyChoices, setCopyChoices] = useState<
     { week_of: string; status: string }[]
@@ -105,12 +106,14 @@ export function PlanPage() {
     setPlan(null);
     (async () => {
       try {
-        const [mem, existing] = await Promise.all([
+        const [mem, existing, weeks] = await Promise.all([
           listMembers(activeKitchenId),
           readWeekPlan(activeKitchenId, weekOf),
+          listWeekPlans(activeKitchenId, 30),
         ]);
         if (cancelled) return;
         setMembers(mem);
+        setPlannedWeeks(new Set(weeks.map((w) => w.week_of)));
         if (existing) setPlan(existing);
         else if (isCurrent) await runGenerate();
       } catch (e) {
@@ -268,6 +271,15 @@ export function PlanPage() {
 
   const weekQS = isCurrent ? "" : `?week=${weekOf}`;
 
+  // Selector options: ~2 months back to ~3 months ahead, plus every week that
+  // already has a plan (so old plans stay reachable), plus the viewed week.
+  const weekOptions = (() => {
+    const set = new Set<string>(plannedWeeks);
+    for (let i = -8; i <= 12; i++) set.add(addDaysISO(currentWeek, i * 7));
+    set.add(weekOf);
+    return [...set].sort();
+  })();
+
   if (loading || generating) {
     return (
       <div className="page">
@@ -328,8 +340,24 @@ export function PlanPage() {
               </button>
             )}
           </div>
-          <p className="muted small">
-            {weekLabel(weekOf)}
+          <p className="muted small week-select-row">
+            <select
+              className="week-select"
+              value={weekOf}
+              onChange={(e) => gotoWeek(e.target.value)}
+              aria-label="Jump to a week"
+            >
+              {weekOptions.map((w) => (
+                <option key={w} value={w}>
+                  {weekLabel(w)}
+                  {w === currentWeek
+                    ? " — this week"
+                    : plannedWeeks.has(w)
+                    ? " · planned"
+                    : ""}
+                </option>
+              ))}
+            </select>
             {isPast && <span className="badge">past</span>}
             {plan && (
               <span
