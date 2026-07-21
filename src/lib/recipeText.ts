@@ -309,7 +309,8 @@ export function parseNytPdf(items: PdfItem[]): ImportDraft {
     eligibleSlots,
     macros: null, // NYT PDFs carry none — USDA Verify / AI swap fill this in
     unitSystem: detectUnitSystem(ingredients),
-    sourceUrl: "",
+    sourceUrl: "NYT Cooking", // this is the NYT-specific parser — label the source
+
     ingredients: ingredients.map((i) => ({
       text: i.text,
       name: i.name,

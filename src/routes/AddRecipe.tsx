@@ -10,6 +10,7 @@ import {
   updateRecipe,
 } from "../lib/data";
 import type { ImportDraft } from "../lib/functions";
+import { sourceInfo } from "../lib/source";
 import {
   IngredientPicker,
   type IngredientValue,
@@ -50,6 +51,7 @@ interface IngRow {
   amount: string;
   unit: string;
   suggestions?: Suggestion[];
+  sourceText?: string; // original line from the imported recipe (validation aid)
 }
 
 let rowSeq = 0;
@@ -93,6 +95,7 @@ function rowsFromDraft(draft: ImportDraft): IngRow[] {
       amount: amount ? String(amount) : "",
       unit,
       suggestions: ing.suggestions,
+      sourceText: ing.text,
     };
   });
 }
@@ -282,10 +285,20 @@ export function AddRecipePage() {
       {draft && (
         <section className="panel">
           <p className="muted small">
-            Imported from{" "}
-            <a href={sourceUrl ?? "#"} target="_blank" rel="noreferrer">
-              {sourceUrl}
-            </a>. Check the auto-matched ingredients (✓), tag meal slots, and fix
+            {(() => {
+              const s = sourceInfo(sourceUrl);
+              if (!s) return "Imported. ";
+              return (
+                <>
+                  Imported from{" "}
+                  {s.url
+                    ? <a href={s.url} target="_blank" rel="noreferrer">{s.label}</a>
+                    : <strong>{s.label}</strong>}
+                  .{" "}
+                </>
+              );
+            })()}
+            Check the auto-matched ingredients (✓), tag meal slots, and fix
             amounts before saving.
           </p>
           {importWarnings.length > 0 && (
@@ -330,6 +343,15 @@ export function AddRecipePage() {
             </select>
           </label>
         </div>
+
+        <label>
+          Source <span className="muted small">(optional)</span>
+          <input
+            value={sourceUrl ?? ""}
+            onChange={(e) => setSourceUrl(e.target.value.trim() || null)}
+            placeholder="e.g. NYT Cooking, or a recipe URL"
+          />
+        </label>
       </section>
 
       <section className="panel">
@@ -411,6 +433,11 @@ export function AddRecipePage() {
                 ✕
               </button>
             </div>
+            {r.sourceText && (
+              <p className="muted small source-quote">
+                This recipe calls for: <q>{r.sourceText}</q>
+              </p>
+            )}
             {r.suggestions && r.suggestions.length > 0 && !r.pick.ingredientId && (
               <div className="suggestions">
                 <span className="muted small">Did you mean:</span>

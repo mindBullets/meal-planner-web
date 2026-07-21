@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
 import { useConfirm } from "../lib/ConfirmContext";
-import { approvePlan, listMembers, readWeekPlan } from "../lib/data";
+import {
+  approvePlan,
+  copyWeekPlan,
+  listMembers,
+  listWeekPlans,
+  readWeekPlan,
+} from "../lib/data";
 import { editPlan, generatePlan } from "../lib/functions";
-import { comingFridayUTC, weekLabel } from "../lib/week";
+import { addDaysISO, comingFridayUTC, weekLabel } from "../lib/week";
 import { SkeletonRows } from "../components/Skeleton";
+import { RecipeQuickView } from "../components/RecipeQuickView";
 import {
   ALL_SLOTS,
   type Macros,
+  type MealSlot,
   type Member,
   type SlotAssignment,
   SLOT_LABEL,
@@ -20,11 +28,21 @@ function kcalOf(m: Macros): string {
   return `${Math.round(m.kcal)} kcal`;
 }
 
+const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Wide enough for the split panel? (Narrow screens navigate instead.) */
+const SPLIT_MIN_PX = 980;
+
 export function PlanPage() {
   const { activeKitchenId } = useKitchen();
   const toast = useToast();
   const confirm = useConfirm();
-  const weekOf = comingFridayUTC();
+  const [params, setParams] = useSearchParams();
+
+  const currentWeek = comingFridayUTC();
+  const weekParam = params.get("week");
+  const weekOf = weekParam && ISO_RE.test(weekParam) ? weekParam : currentWeek;
+  const isCurrent = weekOf === currentWeek;
+  const isPast = weekOf < currentWeek;
 
   const [plan, setPlan] = useState<WeeklyPlan | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
@@ -33,11 +51,24 @@ export function PlanPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState<MealSlot | null>(null);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyChoices, setCopyChoices] = useState<
+    { week_of: string; status: string }[]
+  >([]);
 
   const nameOf = useCallback(
     (id: string) => members.find((m) => m.id === id)?.name ?? "Member",
     [members],
   );
+
+  function gotoWeek(iso: string) {
+    setSelected(null);
+    setError(null);
+    setNotice(null);
+    setParams(iso === currentWeek ? {} : { week: iso }, { replace: false });
+  }
 
   const runGenerate = useCallback(async () => {
     if (!activeKitchenId) return;
@@ -50,7 +81,6 @@ export function PlanPage() {
       setGenerating(false);
       return;
     }
-    // Re-read the persisted row so we render canonical state (status, grocery).
     try {
       const fresh = await readWeekPlan(activeKitchenId, weekOf);
       setPlan(fresh);
@@ -66,12 +96,14 @@ export function PlanPage() {
     }
   }, [activeKitchenId, weekOf]);
 
-  // Read-not-generate: read this week; generate only if none exists yet.
+  // Read-not-generate: read the viewed week; auto-generate only the CURRENT
+  // week's first visit. Past/future weeks never generate implicitly.
   useEffect(() => {
     if (!activeKitchenId) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setPlan(null);
     (async () => {
       try {
         const [mem, existing] = await Promise.all([
@@ -81,7 +113,7 @@ export function PlanPage() {
         if (cancelled) return;
         setMembers(mem);
         if (existing) setPlan(existing);
-        else await runGenerate();
+        else if (isCurrent) await runGenerate();
       } catch (e) {
         if (!cancelled) setError((e as Error)?.message ?? String(e));
       } finally {
@@ -91,7 +123,7 @@ export function PlanPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeKitchenId, weekOf, runGenerate]);
+  }, [activeKitchenId, weekOf, isCurrent, runGenerate]);
 
   async function approve() {
     if (!activeKitchenId || !plan) return;
@@ -112,26 +144,22 @@ export function PlanPage() {
     const ok = await confirm({
       title: "Regenerate plan",
       message:
-        "Regenerate this week's plan? Any manual swaps this week will be replaced.",
+        "Regenerate this week's plan? Any manual swaps and added dishes will be replaced.",
       confirmLabel: "Regenerate",
     });
     if (!ok) return;
     await runGenerate();
   }
 
-  async function addBack(slot: string, ingredient: string) {
-    if (!activeKitchenId) return;
+  async function runEdit(edit: Parameters<typeof editPlan>[2], failMsg: string) {
+    if (!activeKitchenId) return false;
     setBusy(true);
     setError(null);
-    const { error } = await editPlan(activeKitchenId, weekOf, {
-      op: "addBackIngredient",
-      slot: slot as (typeof ALL_SLOTS)[number],
-      ingredient,
-    });
+    const { error } = await editPlan(activeKitchenId, weekOf, edit);
     if (error) {
-      setError(error.messages.join(" ") || "Couldn't add that back.");
+      setError(error.messages.join(" ") || failMsg);
       setBusy(false);
-      return;
+      return false;
     }
     try {
       setPlan(await readWeekPlan(activeKitchenId, weekOf));
@@ -140,19 +168,117 @@ export function PlanPage() {
     } finally {
       setBusy(false);
     }
+    return true;
   }
+
+  function addBack(slot: MealSlot, ingredient: string) {
+    return runEdit(
+      { op: "addBackIngredient", slot, ingredient },
+      "Couldn't add that back.",
+    );
+  }
+
+  function removeDish(slot: MealSlot, entryIndex: number) {
+    return runEdit(
+      { op: "removeRecipe", slot, entryIndex },
+      "Couldn't remove that dish.",
+    );
+  }
+
+  /** Drag a primary dish onto another slot: empty target → move; filled
+   *  target → exchange the two. Each landing re-portions for its new slot. */
+  async function moveDish(from: MealSlot, to: MealSlot) {
+    if (!activeKitchenId || !plan || from === to) return;
+    const entries = plan.slots?.slots ?? [];
+    const fromPrimary = entries.find((s) => s.slot === from);
+    const toPrimary = entries.find((s) => s.slot === to);
+    const movedId = fromPrimary?.recipeId;
+    if (!movedId) return;
+    const displacedId = toPrimary?.recipeId ?? null;
+
+    if (!(await runEdit(
+      { op: "swapRecipe", slot: to, recipeId: movedId },
+      "Couldn't move that dish.",
+    ))) return;
+    if (displacedId) {
+      await runEdit(
+        { op: "swapRecipe", slot: from, recipeId: displacedId },
+        "Moved it, but couldn't swap the other dish back.",
+      );
+      toast(`Swapped ${SLOT_LABEL[from]} and ${SLOT_LABEL[to]}`);
+    } else {
+      await runEdit(
+        { op: "removeRecipe", slot: from, entryIndex: 0 },
+        "Moved it, but couldn't clear the old slot.",
+      );
+      toast(`Moved to ${SLOT_LABEL[to]}`);
+    }
+  }
+
+  async function openCopy() {
+    if (!activeKitchenId) return;
+    try {
+      const weeks = await listWeekPlans(activeKitchenId);
+      setCopyChoices(weeks.filter((w) => w.week_of !== weekOf));
+      setCopyOpen(true);
+    } catch (e) {
+      setError((e as Error)?.message ?? String(e));
+    }
+  }
+
+  async function copyFrom(fromWeek: string) {
+    if (!activeKitchenId) return;
+    setCopyOpen(false);
+    if (plan) {
+      const ok = await confirm({
+        title: "Replace this week?",
+        message: `${
+          weekLabel(weekOf)
+        } already has a plan — replace it with a copy of ${
+          weekLabel(fromWeek)
+        }?`,
+        confirmLabel: "Replace",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await copyWeekPlan(
+        activeKitchenId,
+        fromWeek,
+        weekOf,
+        addDaysISO(weekOf, 7),
+      );
+      setPlan(await readWeekPlan(activeKitchenId, weekOf));
+      toast(`Copied ${weekLabel(fromWeek)}`);
+    } catch (e) {
+      setError((e as Error)?.message ?? String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openRecipe(e: React.MouseEvent, recipeId: string) {
+    // Desktop: preview in the split panel. Narrow screens: navigate (default).
+    if (globalThis.innerWidth >= SPLIT_MIN_PX) {
+      e.preventDefault();
+      setSelected(recipeId);
+    }
+  }
+
+  const weekQS = isCurrent ? "" : `?week=${weekOf}`;
 
   if (loading || generating) {
     return (
       <div className="page">
-        <h1>This week</h1>
+        <h1>{isCurrent ? "This week" : weekLabel(weekOf)}</h1>
         {generating
           ? (
             <div className="empty">
               <p>Generating your plan…</p>
-              <p className="muted">
-                Matching recipes to each person's targets.
-              </p>
+              <p className="muted">Matching recipes to each person's targets.</p>
             </div>
           )
           : <SkeletonRows count={5} height={72} />}
@@ -160,33 +286,89 @@ export function PlanPage() {
     );
   }
 
-  const slotsByKey = new Map<string, SlotAssignment>();
-  plan?.slots?.slots?.forEach((s) => slotsByKey.set(s.slot, s));
+  const entriesByKey = new Map<string, SlotAssignment[]>();
+  plan?.slots?.slots?.forEach((s) => {
+    const arr = entriesByKey.get(s.slot) ?? [];
+    arr.push(s);
+    entriesByKey.set(s.slot, arr);
+  });
   const reconciliation = plan?.slots?.reconciliation ?? [];
   const warnings = plan?.warnings ?? [];
   const planSlots = plan?.slots?.slots ?? [];
   const allEmpty = planSlots.length > 0 && planSlots.every((s) => !s.recipeId);
+  const canEdit = !isPast;
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>This week</h1>
+          <div className="week-nav">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Previous week"
+              onClick={() => gotoWeek(addDaysISO(weekOf, -7))}
+            >
+              ‹
+            </button>
+            <h1>{isCurrent ? "This week" : weekLabel(weekOf)}</h1>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Next week"
+              onClick={() => gotoWeek(addDaysISO(weekOf, 7))}
+            >
+              ›
+            </button>
+            {!isCurrent && (
+              <button
+                type="button"
+                className="btn tiny secondary"
+                onClick={() => gotoWeek(currentWeek)}
+              >
+                Today
+              </button>
+            )}
+          </div>
           <p className="muted small">
             {weekLabel(weekOf)}
+            {isPast && <span className="badge">past</span>}
             {plan && (
-              <span className={"badge " + (plan.status === "approved" ? "ok" : "")}>
+              <span
+                className={"badge " + (plan.status === "approved" ? "ok" : "")}
+              >
                 {plan.status}
               </span>
             )}
           </p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <Link className="btn secondary" to="/plan/grocery">Grocery</Link>
-          <button className="btn secondary" onClick={regenerate} disabled={busy}>
-            Regenerate
-          </button>
-          {plan && plan.status !== "approved" && (
+          {plan && (
+            <Link className="btn secondary" to={`/plan/grocery${weekQS}`}>
+              Grocery
+            </Link>
+          )}
+          {canEdit && (
+            <button
+              className="btn secondary"
+              onClick={openCopy}
+              disabled={busy}
+              title="Copy another week's plan into this week"
+            >
+              Copy week…
+            </button>
+          )}
+          {canEdit && plan && (
+            <button className="btn secondary" onClick={regenerate} disabled={busy}>
+              Regenerate
+            </button>
+          )}
+          {canEdit && !plan && !isCurrent && (
+            <button className="btn" onClick={runGenerate} disabled={busy}>
+              Generate
+            </button>
+          )}
+          {canEdit && plan && plan.status !== "approved" && (
             <button className="btn" onClick={approve} disabled={busy}>
               Approve
             </button>
@@ -218,46 +400,47 @@ export function PlanPage() {
       )}
 
       {!plan
-        ? <div className="empty"><p>No plan yet.</p></div>
+        ? (
+          <div className="empty">
+            <p>
+              {isPast
+                ? "No plan was saved for this week."
+                : "No plan for this week yet."}
+            </p>
+            {!isPast && (
+              <p className="muted">
+                Generate one, or copy a previous week to start from.
+              </p>
+            )}
+          </div>
+        )
         : (
-          <div className="slots">
-            {ALL_SLOTS.map((slotKey) => {
-              const s = slotsByKey.get(slotKey);
-              const empty = !s || !s.recipeId;
-              return (
-                <div key={slotKey} className={"slot" + (empty ? " empty-slot" : "")}>
-                  <div className="slot-head">
-                    <span className="slot-name">{SLOT_LABEL[slotKey]}</span>
-                    {s?.accuracyStatus && s.accuracyStatus !== "computed" && (
-                      <span className="badge">{s.accuracyStatus}</span>
-                    )}
-                    <div className="spacer" />
-                    <Link
-                      className="btn tiny secondary"
-                      to={`/plan/${slotKey}/swap`}
-                    >
-                      {empty ? "Add" : "Swap"}
-                    </Link>
-                  </div>
-                  {empty
-                    ? <p className="muted">Empty — a meal can be added here.</p>
-                    : (
-                      <>
-                        <div className="slot-title">{s!.recipeTitle}</div>
-                        <ul className="portions">
-                          {s!.portions.map((p) => (
-                            <li key={p.memberId}>
-                              <span>{nameOf(p.memberId)}</span>
-                              <span className="muted small">
-                                {p.servings.toFixed(2)}× · {kcalOf(p.achieved)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                        {s!.appliedOmissions.length > 0 && (
-                          <div className="omissions">
-                            <span className="muted small">Omitted:</span>
-                            {s!.appliedOmissions.map((ing) => (
+          <div className={"plan-layout" + (selected ? " with-panel" : "")}>
+            <div className="slots">
+              {ALL_SLOTS.map((slotKey) => {
+                const entries = entriesByKey.get(slotKey) ?? [];
+                const primary = entries[0];
+                const additions = entries.slice(1);
+                const empty = !primary || !primary.recipeId;
+
+                const entryBody = (s: SlotAssignment, canAddBack: boolean) => (
+                  <>
+                    <ul className="portions">
+                      {s.portions.map((p) => (
+                        <li key={p.memberId}>
+                          <span>{nameOf(p.memberId)}</span>
+                          <span className="muted small">
+                            {p.servings.toFixed(2)}× · {kcalOf(p.achieved)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {s.appliedOmissions.length > 0 && (
+                      <div className="omissions">
+                        <span className="muted small">Omitted:</span>
+                        {s.appliedOmissions.map((ing) =>
+                          canAddBack && canEdit
+                            ? (
                               <button
                                 key={ing}
                                 className="btn tiny secondary"
@@ -267,43 +450,237 @@ export function PlanPage() {
                               >
                                 + {ing}
                               </button>
-                            ))}
-                          </div>
+                            )
+                            : (
+                              <span key={ing} className="chip-static">
+                                {ing}
+                              </span>
+                            )
                         )}
-                        {s!.ingredientWarnings.map((w, i) => (
-                          <p key={i} className="allergen small">
-                            ⚠ {w.ingredient} — allergy for{" "}
-                            {w.members.map(nameOf).join(", ")} ({w.resolution})
-                          </p>
-                        ))}
-                      </>
+                      </div>
                     )}
-                </div>
-              );
-            })}
+                    {s.ingredientWarnings.map((w, i) => (
+                      <p key={i} className="allergen small">
+                        ⚠ {w.ingredient} — allergy for{" "}
+                        {w.members.map(nameOf).join(", ")} ({w.resolution})
+                      </p>
+                    ))}
+                  </>
+                );
+
+                return (
+                  <div
+                    key={slotKey}
+                    className={"slot" +
+                      (empty && additions.length === 0 ? " empty-slot" : "") +
+                      (dragOver === slotKey ? " drag-over" : "")}
+                    onDragOver={canEdit
+                      ? (e) => {
+                        e.preventDefault();
+                        setDragOver(slotKey);
+                      }
+                      : undefined}
+                    onDragLeave={canEdit ? () => setDragOver(null) : undefined}
+                    onDrop={canEdit
+                      ? (e) => {
+                        e.preventDefault();
+                        setDragOver(null);
+                        const from = e.dataTransfer.getData("text/plain");
+                        if (ALL_SLOTS.includes(from as MealSlot)) {
+                          moveDish(from as MealSlot, slotKey);
+                        }
+                      }
+                      : undefined}
+                  >
+                    <div className="slot-head">
+                      <span className="slot-name">{SLOT_LABEL[slotKey]}</span>
+                      {primary?.accuracyStatus &&
+                        primary.accuracyStatus !== "computed" && (
+                        <span className="badge">{primary.accuracyStatus}</span>
+                      )}
+                      <div className="spacer" />
+                      {canEdit && !empty && (
+                        <Link
+                          className="btn tiny secondary"
+                          to={`/plan/${slotKey}/swap${
+                            weekQS ? weekQS + "&" : "?"
+                          }add=1`}
+                          title="Add another dish to this meal"
+                        >
+                          + Dish
+                        </Link>
+                      )}
+                      {canEdit && (
+                        <Link
+                          className="btn tiny secondary"
+                          to={`/plan/${slotKey}/swap${weekQS}`}
+                        >
+                          {empty ? "Add" : "Swap"}
+                        </Link>
+                      )}
+                      {canEdit && !empty && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="Remove from this meal (leaves the slot empty)"
+                          aria-label={`Remove ${primary!.recipeTitle} from ${
+                            SLOT_LABEL[slotKey]
+                          }`}
+                          disabled={busy}
+                          onClick={() => removeDish(slotKey, 0)}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                    {empty
+                      ? <p className="muted">Empty — a meal can be added here.</p>
+                      : (
+                        <>
+                          <Link
+                            className="slot-title"
+                            to={`/recipes/${primary!.recipeId}`}
+                            draggable={canEdit}
+                            onClick={(e) => openRecipe(e, primary!.recipeId!)}
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData("text/plain", slotKey);
+                              e.dataTransfer.effectAllowed = "move";
+                            }}
+                            title={canEdit
+                              ? "Click to preview · drag to another meal"
+                              : undefined}
+                          >
+                            {primary!.recipeTitle}
+                          </Link>
+                          {entryBody(primary!, true)}
+                        </>
+                      )}
+                    {additions.map((s, i) => (
+                      <div key={i} className="slot-extra">
+                        <div className="slot-head">
+                          {s.recipeId
+                            ? (
+                              <Link
+                                className="slot-title extra"
+                                to={`/recipes/${s.recipeId}`}
+                                onClick={(e) => openRecipe(e, s.recipeId!)}
+                              >
+                                {s.recipeTitle}
+                              </Link>
+                            )
+                            : (
+                              <span className="slot-title extra">
+                                {s.recipeTitle}
+                              </span>
+                            )}
+                          <div className="spacer" />
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="Remove this dish"
+                              aria-label={`Remove ${s.recipeTitle}`}
+                              disabled={busy}
+                              onClick={() => removeDish(slotKey, i + 1)}
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                        {entryBody(s, false)}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+
+              {reconciliation.length > 0 && (
+                <section className="panel">
+                  <h2>Daily targets</h2>
+                  <ul className="list">
+                    {reconciliation.map((r) => (
+                      <li key={r.memberId} className="list-row">
+                        <span>{nameOf(r.memberId)}</span>
+                        <span className="muted small">
+                          {Math.round(r.achievedTotal.kcal)} /{" "}
+                          {Math.round(r.dailyTarget.kcal)} kcal
+                          <span
+                            className={"badge " +
+                              (r.withinTolerance ? "ok" : "warn-badge")}
+                          >
+                            {r.withinTolerance
+                              ? "on target"
+                              : `${Math.round(r.residual.kcal)} off`}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="muted small">
+                    Targets are per person per day, summed across all meals.
+                  </p>
+                </section>
+              )}
+            </div>
+
+            {selected && (
+              <aside className="plan-detail">
+                <RecipeQuickView
+                  recipeId={selected}
+                  onClose={() => setSelected(null)}
+                />
+              </aside>
+            )}
           </div>
         )}
 
-      {reconciliation.length > 0 && (
-        <section className="panel">
-          <h2>Daily targets</h2>
-          <ul className="list">
-            {reconciliation.map((r) => (
-              <li key={r.memberId} className="list-row">
-                <span>{nameOf(r.memberId)}</span>
-                <span className="muted small">
-                  {Math.round(r.achievedTotal.kcal)} / {Math.round(r.dailyTarget.kcal)} kcal
-                  <span className={"badge " + (r.withinTolerance ? "ok" : "warn-badge")}>
-                    {r.withinTolerance ? "on target" : `${Math.round(r.residual.kcal)} off`}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="muted small">
-            Targets are per person per day, summed across all meals.
-          </p>
-        </section>
+      {copyOpen && (
+        <div
+          className="modal-overlay"
+          onClick={() => setCopyOpen(false)}
+        >
+          <div
+            className="modal"
+            role="dialog"
+            aria-label="Copy a week"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2>Copy a week into {weekLabel(weekOf)}</h2>
+            {copyChoices.length === 0
+              ? <p>No other weeks have plans yet.</p>
+              : (
+                <ul className="list">
+                  {copyChoices.map((w) => (
+                    <li key={w.week_of} className="list-row">
+                      <span>
+                        {weekLabel(w.week_of)}
+                        {w.week_of === currentWeek && (
+                          <span className="muted small">{" · this week"}</span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn tiny"
+                        disabled={busy}
+                        onClick={() => copyFrom(w.week_of)}
+                      >
+                        Copy
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setCopyOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

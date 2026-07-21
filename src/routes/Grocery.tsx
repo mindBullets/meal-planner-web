@@ -6,6 +6,7 @@ import { useToast } from "../lib/ToastContext";
 import { listMembers, readWeekPlan, saveGroceryList } from "../lib/data";
 import { SkeletonRows } from "../components/Skeleton";
 import { comingFridayUTC, weekLabel } from "../lib/week";
+import { useSearchParams } from "react-router-dom";
 import {
   convert,
   formatAmount,
@@ -19,7 +20,12 @@ import type { GroceryLineItem } from "../lib/types";
 export function GroceryPage() {
   const { activeKitchenId, activeMemberId } = useKitchen();
   const toast = useToast();
-  const weekOf = comingFridayUTC();
+  const [searchParams] = useSearchParams();
+  const weekParam = searchParams.get("week");
+  const weekOf = weekParam && /^\d{4}-\d{2}-\d{2}$/.test(weekParam)
+    ? weekParam
+    : comingFridayUTC();
+  const planTo = weekOf === comingFridayUTC() ? "/plan" : `/plan?week=${weekOf}`;
 
   const [items, setItems] = useState<GroceryLineItem[] | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
@@ -132,7 +138,7 @@ export function GroceryPage() {
 
   return (
     <div className="page">
-      <BackLink to="/plan">Plan</BackLink>
+      <BackLink to={planTo}>Plan</BackLink>
       <div className="page-head">
         <div>
           <h1>Grocery list</h1>
@@ -146,7 +152,7 @@ export function GroceryPage() {
         ? (
           <div className="empty">
             <p>No plan for this week yet.</p>
-            <Link className="btn" to="/plan">Go to the plan</Link>
+            <Link className="btn" to={planTo}>Go to the plan</Link>
           </div>
         )
         : !items || items.length === 0

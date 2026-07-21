@@ -254,6 +254,26 @@ export async function listRecipes(kitchenId: string): Promise<Recipe[]> {
   return (data ?? []) as Recipe[];
 }
 
+/** Ingredient names for every recipe in the kitchen, keyed by recipe id.
+ *  Used by the recipe-list protein filter (recipe_ingredient is RLS-scoped via
+ *  its parent recipe's kitchen, hence the inner-join filter). */
+export async function listKitchenIngredientNames(
+  kitchenId: string,
+): Promise<Map<string, string[]>> {
+  const { data, error } = await supabase
+    .from("recipe_ingredient")
+    .select("recipe_id, name, recipe!inner(kitchen_id)")
+    .eq("recipe.kitchen_id", kitchenId);
+  if (error) throw error;
+  const byRecipe = new Map<string, string[]>();
+  for (const row of (data ?? []) as { recipe_id: string; name: string }[]) {
+    const arr = byRecipe.get(row.recipe_id) ?? [];
+    arr.push(row.name);
+    byRecipe.set(row.recipe_id, arr);
+  }
+  return byRecipe;
+}
+
 export interface RecipeDetail {
   recipe: Recipe;
   ingredients: RecipeIngredient[];
@@ -479,6 +499,63 @@ export async function readWeekPlan(
     .maybeSingle();
   if (error) throw error;
   return (data as WeeklyPlan) ?? null;
+}
+
+/** Weeks that have a plan (newest first) — the copy-week source picker. */
+export async function listWeekPlans(
+  kitchenId: string,
+  limit = 12,
+): Promise<{ week_of: string; status: string }[]> {
+  const { data, error } = await supabase
+    .from("weekly_plan")
+    .select("week_of, status")
+    .eq("kitchen_id", kitchenId)
+    .order("week_of", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as { week_of: string; status: string }[];
+}
+
+/** Copy one week's plan onto another (slots + grocery list, verbatim), as a
+ *  draft. Client-side: both columns are client-granted; `warnings` is
+ *  server-only so it keeps its old value on overwrite (edits refresh it).
+ *  Update-or-insert instead of upsert — the conflict key columns
+ *  (kitchen_id/week_of) aren't in the UPDATE grant, so a PostgREST upsert
+ *  payload containing them would 403 on the conflict path. */
+export async function copyWeekPlan(
+  kitchenId: string,
+  fromWeekOf: string,
+  toWeekOf: string,
+  toValidUntil: string,
+): Promise<void> {
+  const source = await readWeekPlan(kitchenId, fromWeekOf);
+  if (!source) throw new Error(`no plan exists for ${fromWeekOf}`);
+  const existing = await readWeekPlan(kitchenId, toWeekOf);
+  if (existing) {
+    const { error } = await supabase
+      .from("weekly_plan")
+      .update({
+        slots: source.slots,
+        grocery_list: source.grocery_list,
+        status: "draft",
+        valid_until: toValidUntil,
+      })
+      .eq("kitchen_id", kitchenId)
+      .eq("week_of", toWeekOf);
+    if (error) throw error;
+  } else {
+    const { error } = await supabase
+      .from("weekly_plan")
+      .insert({
+        kitchen_id: kitchenId,
+        week_of: toWeekOf,
+        valid_until: toValidUntil,
+        status: "draft",
+        slots: source.slots,
+        grocery_list: source.grocery_list,
+      });
+    if (error) throw error;
+  }
 }
 
 /** Approve a plan (direct PATCH — status is a client-granted column). */

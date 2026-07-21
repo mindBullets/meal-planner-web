@@ -6,10 +6,19 @@ import {
   type RecipeDetail,
   setRecipeFavorite,
 } from "../lib/data";
-import { verifyRecipe } from "../lib/functions";
+import { editPlan, verifyRecipe } from "../lib/functions";
 import { useConfirm } from "../lib/ConfirmContext";
+import { useKitchen } from "../lib/KitchenContext";
+import { readWeekPlan } from "../lib/data";
+import { comingFridayUTC } from "../lib/week";
 import { displayMeasure, type UnitSystem } from "../lib/units";
-import { type AccuracyStatus, type Macros, SLOT_LABEL } from "../lib/types";
+import {
+  type AccuracyStatus,
+  type Macros,
+  type MealSlot,
+  SLOT_LABEL,
+} from "../lib/types";
+import { sourceInfo } from "../lib/source";
 import { SkeletonRows } from "../components/Skeleton";
 import { BackLink } from "../components/BackLink";
 
@@ -19,8 +28,14 @@ const ACCURACY_LABEL: Record<AccuracyStatus, string> = {
   computed: "as entered",
 };
 
+interface Placement {
+  slot: MealSlot;
+  entryIndex: number; // index among the slot's entries; 0 = the planned main
+}
+
 export function RecipeDetailPage() {
   const { recipeId } = useParams();
+  const { activeKitchenId } = useKitchen();
   const navigate = useNavigate();
   const confirm = useConfirm();
   const [detail, setDetail] = useState<RecipeDetail | null>(null);
@@ -31,6 +46,8 @@ export function RecipeDetailPage() {
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [placements, setPlacements] = useState<Placement[]>([]);
+  const weekOf = comingFridayUTC();
 
   const load = useCallback(async () => {
     if (!recipeId) return;
@@ -38,12 +55,27 @@ export function RecipeDetailPage() {
       const d = await getRecipeDetail(recipeId);
       setDetail(d);
       setFav(d.recipe.is_favorite);
+      // Where (if anywhere) this recipe sits in the current week's plan — so
+      // "remove from plan" and "delete from library" are two distinct actions.
+      if (activeKitchenId) {
+        const plan = await readWeekPlan(activeKitchenId, weekOf);
+        const found: Placement[] = [];
+        const perSlotIndex = new Map<string, number>();
+        for (const e of plan?.slots?.slots ?? []) {
+          const idx = perSlotIndex.get(e.slot) ?? 0;
+          perSlotIndex.set(e.slot, idx + 1);
+          if (e.recipeId === recipeId) {
+            found.push({ slot: e.slot, entryIndex: idx });
+          }
+        }
+        setPlacements(found);
+      }
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
     } finally {
       setLoading(false);
     }
-  }, [recipeId]);
+  }, [recipeId, activeKitchenId, weekOf]);
 
   useEffect(() => {
     setLoading(true);
@@ -84,12 +116,35 @@ export function RecipeDetailPage() {
     }
   }
 
+  async function removeFromPlan(pl: Placement) {
+    if (!activeKitchenId) return;
+    setBusy(true);
+    setError(null);
+    const { error } = await editPlan(activeKitchenId, weekOf, {
+      op: "removeRecipe",
+      slot: pl.slot,
+      entryIndex: pl.entryIndex,
+    });
+    if (error) {
+      setError(error.messages.join(" ") || "Couldn't remove it from the plan.");
+    } else {
+      setPlacements((ps) => ps.filter((x) => x !== pl));
+    }
+    setBusy(false);
+  }
+
   async function removeRecipe() {
     if (!detail) return;
+    const inPlan = placements.length > 0
+      ? ` It's in this week's plan (${
+        placements.map((p) => SLOT_LABEL[p.slot]).join(", ")
+      }) and will disappear from there too.`
+      : "";
     const ok = await confirm({
-      title: "Delete recipe",
-      message: `Delete "${detail.recipe.title}"? This can't be undone.`,
-      confirmLabel: "Delete",
+      title: "Delete from library",
+      message:
+        `Permanently delete "${detail.recipe.title}" from your recipe library?${inPlan} This can't be undone.`,
+      confirmLabel: "Delete recipe",
       danger: true,
     });
     if (!ok) return;
@@ -125,14 +180,7 @@ export function RecipeDetailPage() {
     ? "badge warn-badge"
     : "badge";
   const nutrition: Macros | null = recipe.computed_macros ?? recipe.stated_macros;
-  let sourceHost: string | null = null;
-  if (recipe.source_url) {
-    try {
-      sourceHost = new URL(recipe.source_url).hostname.replace(/^www\./, "");
-    } catch {
-      sourceHost = recipe.source_url;
-    }
-  }
+  const source = sourceInfo(recipe.source_url);
 
   return (
     <div className="page">
@@ -159,8 +207,9 @@ export function RecipeDetailPage() {
             className="btn tiny secondary"
             onClick={removeRecipe}
             disabled={busy}
+            title="Permanently delete from your recipe library"
           >
-            Delete
+            Delete recipe
           </button>
         </div>
       </div>
@@ -172,13 +221,47 @@ export function RecipeDetailPage() {
         {slots.length ? ` · ${slots.join(", ")}` : " · untagged"}
       </p>
 
-      {recipe.source_url && (
+      {source && (
         <p className="muted small">
           Source:{" "}
-          <a href={recipe.source_url} target="_blank" rel="noreferrer">
-            {sourceHost}
-          </a>
+          {source.url
+            ? (
+              <a href={source.url} target="_blank" rel="noreferrer">
+                {source.label}
+              </a>
+            )
+            : source.label}
         </p>
+      )}
+
+      {placements.length > 0 && (
+        <section className="panel">
+          <h2>In this week's plan</h2>
+          <ul className="list">
+            {placements.map((pl) => (
+              <li key={`${pl.slot}-${pl.entryIndex}`} className="list-row">
+                <span>
+                  {SLOT_LABEL[pl.slot]}
+                  {pl.entryIndex > 0 && (
+                    <span className="muted small">{" · added dish"}</span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="btn tiny secondary"
+                  disabled={busy}
+                  onClick={() => removeFromPlan(pl)}
+                  title="Removes it from the plan only — the recipe stays in your library"
+                >
+                  Remove from plan
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">
+            Removing from the plan doesn't delete the recipe.
+          </p>
+        </section>
       )}
 
       <section className="panel">

@@ -78,7 +78,15 @@ export interface GeneratePlanResult {
 
 export type PlanEdit =
   | { op: "swapRecipe"; slot: MealSlot; recipeId: string | null }
-  | { op: "addBackIngredient"; slot: MealSlot; ingredient: string };
+  | { op: "addBackIngredient"; slot: MealSlot; ingredient: string }
+  | {
+    op: "addRecipe"; // extra dish in the slot (side, or per-member meal)
+    slot: MealSlot;
+    recipeId: string;
+    memberIds?: string[]; // default: all structured members
+    servings?: number; // default: 1 per member
+  }
+  | { op: "removeRecipe"; slot: MealSlot; entryIndex: number }; // 1-based; 0 = primary
 
 export interface EditPlanResult {
   op: string;
