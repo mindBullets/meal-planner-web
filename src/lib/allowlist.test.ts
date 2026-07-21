@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostOf, isSupportedUrl } from "./allowlist";
+import { dedupePastedUrl, hostOf, isSupportedUrl } from "./allowlist";
 
 describe("hostOf", () => {
   it("strips www and lowercases", () => {
@@ -39,6 +39,33 @@ describe("isSupportedUrl", () => {
     // the server rejects the bogus path with a 404 (the original import bug).
     const one = "https://downshiftology.com/recipes/egg-muffins/";
     expect(isSupportedUrl(one + one)).toEqual({
+      host: "downshiftology.com",
+      supported: true,
+    });
+  });
+});
+
+describe("dedupePastedUrl", () => {
+  it("repairs a doubled egg-muffins paste, keeping the first copy", () => {
+    const one = "https://downshiftology.com/recipes/egg-muffins/";
+    expect(dedupePastedUrl(one + one)).toBe(one);
+  });
+
+  it("leaves a single URL untouched (trims only)", () => {
+    const single = "https://cookieandkate.com/best-lentil-soup-recipe/";
+    expect(dedupePastedUrl(single)).toBe(single);
+    expect(dedupePastedUrl("  " + single + "  ")).toBe(single);
+  });
+
+  it("leaves a query-embedded URL alone", () => {
+    const withParam = "https://recipetineats.com/x?next=https://recipetineats.com/y";
+    expect(dedupePastedUrl(withParam)).toBe(withParam);
+  });
+
+  it("a repaired doubled paste is supported and points at the right host", () => {
+    const one = "https://downshiftology.com/recipes/egg-muffins/";
+    const repaired = dedupePastedUrl(one + one);
+    expect(isSupportedUrl(repaired)).toEqual({
       host: "downshiftology.com",
       supported: true,
     });
