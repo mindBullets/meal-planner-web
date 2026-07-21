@@ -27,6 +27,9 @@ const AddRecipePage = lazy(() =>
 const ImportRecipePage = lazy(() =>
   import("./routes/ImportRecipe").then((m) => ({ default: m.ImportRecipePage }))
 );
+const ImportPdfPage = lazy(() =>
+  import("./routes/ImportPdf").then((m) => ({ default: m.ImportPdfPage }))
+);
 const RecipeDetailPage = lazy(() =>
   import("./routes/RecipeDetail").then((m) => ({ default: m.RecipeDetailPage }))
 );
@@ -76,6 +79,7 @@ export function App() {
               <Route path="/recipes" element={<RecipesPage />} />
               <Route path="/recipes/new" element={<AddRecipePage />} />
               <Route path="/recipes/import" element={<ImportRecipePage />} />
+            <Route path="/recipes/import-pdf" element={<ImportPdfPage />} />
               <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/settings/members" element={<MembersPage />} />

@@ -37,7 +37,8 @@ export function RecipesPage() {
     <div className="page">
       <div className="page-head">
         <h1>Recipes</h1>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Link className="btn secondary" to="/recipes/import-pdf">Import PDF</Link>
           <Link className="btn secondary" to="/recipes/import">Import URL</Link>
           <Link className="btn" to="/recipes/new">+ Add recipe</Link>
         </div>
