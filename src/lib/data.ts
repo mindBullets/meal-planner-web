@@ -56,6 +56,18 @@ export async function listMyMemberships(userId: string): Promise<Membership[]> {
 
 // ---- members ----
 
+/** Rename a kitchen (members may UPDATE their kitchens). */
+export async function updateKitchenName(
+  id: string,
+  name: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("kitchen")
+    .update({ name })
+    .eq("id", id);
+  if (error) throw error;
+}
+
 export async function getMember(id: string): Promise<Member> {
   const { data, error } = await supabase
     .from("member")
