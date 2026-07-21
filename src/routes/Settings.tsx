@@ -62,7 +62,10 @@ export function SettingsPage() {
               ))}
             </ul>
           )}
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Link className="btn secondary" to="/settings/members">
+            Manage members
+          </Link>
           <Link className="btn secondary" to="/settings/invite">
             Invite someone
           </Link>
@@ -70,7 +73,6 @@ export function SettingsPage() {
             Join a kitchen
           </Link>
         </div>
-        <p className="muted small">Adding & editing members is coming next.</p>
       </section>
 
       <section className="panel">

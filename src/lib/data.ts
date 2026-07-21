@@ -4,6 +4,7 @@
 
 import { supabase } from "./supabase";
 import type {
+  ActivityLevel,
   DishKind,
   GroceryLineItem,
   IngredientCatalog,
@@ -12,9 +13,13 @@ import type {
   MealSlot,
   Member,
   MemberRole,
+  PhaseType,
+  PlanMode,
+  ProteinAnchorMode,
   Recipe,
   RecipeIngredient,
   RecipeStep,
+  UnitPref,
   WeeklyPlan,
 } from "./types";
 
@@ -59,6 +64,66 @@ export async function listMembers(kitchenId: string): Promise<Member[]> {
     .order("created_at", { ascending: true });
   if (error) throw error;
   return (data ?? []) as Member[];
+}
+
+export interface NewManagedMember {
+  name: string;
+  role: MemberRole;
+  eaterFactor?: number; // 0.25–1.0; omit → DB default 1.0
+}
+
+/** Add a managed member (no login): user_id stays null, plan_mode 'flexible'.
+ *  Caller is already a kitchen member, so this is a direct insert (no function). */
+export async function createManagedMember(
+  kitchenId: string,
+  m: NewManagedMember,
+): Promise<Member> {
+  const row: Record<string, unknown> = {
+    kitchen_id: kitchenId,
+    name: m.name,
+    role: m.role,
+    plan_mode: "flexible",
+  };
+  if (m.eaterFactor != null) row.eater_factor = m.eaterFactor; // omit when unset
+  const { data, error } = await supabase
+    .from("member")
+    .insert(row)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as Member;
+}
+
+/** Only the client-granted UPDATE columns (never is_owner/user_id/kitchen_id). */
+export interface MemberPatch {
+  name?: string;
+  role?: MemberRole;
+  plan_mode?: PlanMode;
+  eater_factor?: number;
+  maintenance_kcal?: number | null;
+  protein_ratio?: number | null;
+  carb_ratio?: number | null;
+  fat_ratio?: number | null;
+  protein_anchor_mode?: ProteinAnchorMode | null;
+  phase?: PhaseType | null;
+  aggressiveness?: number | null;
+  bodyweight_g?: number | null;
+  activity_level?: ActivityLevel | null;
+  unit_pref?: UnitPref;
+}
+
+export async function updateMember(
+  id: string,
+  patch: MemberPatch,
+): Promise<void> {
+  const { error } = await supabase.from("member").update(patch).eq("id", id);
+  if (error) throw error;
+}
+
+/** Remove a member. DB policy blocks deleting an owner; UI also guards self. */
+export async function deleteMember(id: string): Promise<void> {
+  const { error } = await supabase.from("member").delete().eq("id", id);
+  if (error) throw error;
 }
 
 // ---- recipes ----
