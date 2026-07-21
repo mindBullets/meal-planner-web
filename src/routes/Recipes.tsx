@@ -24,7 +24,10 @@ export function RecipesPage() {
     <div className="page">
       <div className="page-head">
         <h1>Recipes</h1>
-        <Link className="btn" to="/recipes/new">+ Add recipe</Link>
+        <div className="row" style={{ gap: 8 }}>
+          <Link className="btn secondary" to="/recipes/import">Import URL</Link>
+          <Link className="btn" to="/recipes/new">+ Add recipe</Link>
+        </div>
       </div>
 
       {loading

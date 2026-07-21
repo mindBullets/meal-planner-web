@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { insertRecipe, type NewRecipeIngredient } from "../lib/data";
+import type { ImportDraft } from "../lib/functions";
 import {
   IngredientPicker,
   type IngredientValue,
 } from "../components/IngredientPicker";
 import {
+  ALL_UNITS,
   COUNT_GROUP,
   IMPERIAL_GROUP,
   METRIC_GROUP,
@@ -28,11 +30,18 @@ const SLOT_FORM_LABEL: Record<MealSlot, string> = {
   dinner: "Dinner",
 };
 
+interface Suggestion {
+  id: string;
+  name: string;
+  score: number;
+}
+
 interface IngRow {
   key: string;
   pick: IngredientValue;
   amount: string;
   unit: string;
+  suggestions?: Suggestion[];
 }
 
 let rowSeq = 0;
@@ -50,20 +59,64 @@ function posNum(s: string): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+/** Build initial ingredient rows from an imported draft. Prefer the original
+ *  display amount/unit; fall back to the canonical grams when unavailable. */
+function rowsFromDraft(draft: ImportDraft): IngRow[] {
+  if (draft.ingredients.length === 0) return [newRow()];
+  return draft.ingredients.map((ing) => {
+    let unit: string;
+    let amount: number;
+    if (
+      ing.displayAmount != null && ing.displayUnit &&
+      ALL_UNITS.includes(ing.displayUnit)
+    ) {
+      unit = ing.displayUnit;
+      amount = ing.displayAmount;
+    } else {
+      unit = ing.unit; // canonical g/ml
+      amount = ing.qtyCanonicalG;
+    }
+    return {
+      key: `r${rowSeq++}`,
+      pick: {
+        ingredientId: ing.ingredientId,
+        name: ing.ingredientName ?? ing.name,
+      },
+      amount: amount ? String(amount) : "",
+      unit,
+      suggestions: ing.suggestions,
+    };
+  });
+}
+
 export function AddRecipePage() {
   const { activeKitchenId } = useKitchen();
   const navigate = useNavigate();
+  const location = useLocation();
+  const draft =
+    (location.state as { draft?: ImportDraft } | null)?.draft ?? null;
+  const importWarnings =
+    (location.state as { warnings?: string[] } | null)?.warnings ?? [];
 
-  const [title, setTitle] = useState("");
-  const [servings, setServings] = useState("4");
-  const [kind, setKind] = useState<DishKind>("separable");
+  const [title, setTitle] = useState(draft?.title ?? "");
+  const [servings, setServings] = useState(
+    draft?.servings ? String(draft.servings) : "4",
+  );
+  const [kind, setKind] = useState<DishKind>(draft?.kind ?? "separable");
   const [slots, setSlots] = useState<Set<MealSlot>>(new Set());
-  const [rows, setRows] = useState<IngRow[]>([newRow()]);
-  const [stepsText, setStepsText] = useState("");
-  const [kcal, setKcal] = useState("");
-  const [protein, setProtein] = useState("");
-  const [carb, setCarb] = useState("");
-  const [fat, setFat] = useState("");
+  const [rows, setRows] = useState<IngRow[]>(
+    draft ? rowsFromDraft(draft) : [newRow()],
+  );
+  const [stepsText, setStepsText] = useState(draft?.steps.join("\n") ?? "");
+  const [kcal, setKcal] = useState(draft?.macros ? String(draft.macros.kcal) : "");
+  const [protein, setProtein] = useState(
+    draft?.macros ? String(draft.macros.proteinG) : "",
+  );
+  const [carb, setCarb] = useState(
+    draft?.macros ? String(draft.macros.carbG) : "",
+  );
+  const [fat, setFat] = useState(draft?.macros ? String(draft.macros.fatG) : "");
+  const sourceUrl = draft?.sourceUrl ?? null;
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,10 +171,7 @@ export function AddRecipePage() {
         displayUnit: r.unit,
       };
     });
-    const steps = stepsText
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const steps = stepsText.split("\n").map((s) => s.trim()).filter(Boolean);
     const k = parseInt(kcal, 10);
     const macros: Macros | null = k > 0
       ? { kcal: k, proteinG: posNum(protein), carbG: posNum(carb), fatG: posNum(fat) }
@@ -136,7 +186,7 @@ export function AddRecipePage() {
         kind,
         eligibleSlots: [...slots],
         statedMacros: macros,
-        sourceUrl: null,
+        sourceUrl,
         ingredients,
         steps,
       });
@@ -153,9 +203,26 @@ export function AddRecipePage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Add recipe</h1>
+        <h1>{draft ? "Review import" : "Add recipe"}</h1>
         <Link className="btn secondary" to="/recipes">← Back</Link>
       </div>
+
+      {draft && (
+        <section className="panel">
+          <p className="muted small">
+            Imported from{" "}
+            <a href={sourceUrl ?? "#"} target="_blank" rel="noreferrer">
+              {sourceUrl}
+            </a>. Check the auto-matched ingredients (✓), tag meal slots, and fix
+            amounts before saving.
+          </p>
+          {importWarnings.length > 0 && (
+            <ul className="bullets">
+              {importWarnings.map((w, i) => <li key={i}>{w}</li>)}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="panel">
         <label>
@@ -219,55 +286,75 @@ export function AddRecipePage() {
           Amounts convert to grams/millilitres automatically.
         </p>
         {rows.map((r) => (
-          <div key={r.key} className="ingredient-row">
-            <div className="grow">
-              <IngredientPicker
-                value={r.pick}
-                kitchenId={activeKitchenId}
-                onChange={(pick) => updateRow(r.key, { pick })}
+          <div key={r.key} className="ingredient-entry">
+            <div className="ingredient-row">
+              <div className="grow">
+                <IngredientPicker
+                  value={r.pick}
+                  kitchenId={activeKitchenId}
+                  onChange={(pick) => updateRow(r.key, { pick })}
+                />
+              </div>
+              <input
+                className="amt"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.01"
+                placeholder="Amt"
+                value={r.amount}
+                onChange={(e) => updateRow(r.key, { amount: e.target.value })}
               />
+              <select
+                className="unit"
+                value={r.unit}
+                onChange={(e) => updateRow(r.key, { unit: e.target.value })}
+              >
+                <optgroup label="Metric">
+                  {METRIC_GROUP.map((u) => (
+                    <option key={u} value={u}>{unitLabel(u)}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Imperial">
+                  {IMPERIAL_GROUP.map((u) => (
+                    <option key={u} value={u}>{unitLabel(u)}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Count">
+                  {COUNT_GROUP.map((u) => (
+                    <option key={u} value={u}>{unitLabel(u)}</option>
+                  ))}
+                </optgroup>
+              </select>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Remove"
+                onClick={() =>
+                  setRows((rs) =>
+                    rs.length > 1 ? rs.filter((x) => x.key !== r.key) : rs)}
+              >
+                ✕
+              </button>
             </div>
-            <input
-              className="amt"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="0.01"
-              placeholder="Amt"
-              value={r.amount}
-              onChange={(e) => updateRow(r.key, { amount: e.target.value })}
-            />
-            <select
-              className="unit"
-              value={r.unit}
-              onChange={(e) => updateRow(r.key, { unit: e.target.value })}
-            >
-              <optgroup label="Metric">
-                {METRIC_GROUP.map((u) => (
-                  <option key={u} value={u}>{unitLabel(u)}</option>
+            {r.suggestions && r.suggestions.length > 0 && !r.pick.ingredientId && (
+              <div className="suggestions">
+                <span className="muted small">Did you mean:</span>
+                {r.suggestions.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="chip sug"
+                    onClick={() =>
+                      updateRow(r.key, {
+                        pick: { ingredientId: s.id, name: s.name },
+                      })}
+                  >
+                    {s.name}
+                  </button>
                 ))}
-              </optgroup>
-              <optgroup label="Imperial">
-                {IMPERIAL_GROUP.map((u) => (
-                  <option key={u} value={u}>{unitLabel(u)}</option>
-                ))}
-              </optgroup>
-              <optgroup label="Count">
-                {COUNT_GROUP.map((u) => (
-                  <option key={u} value={u}>{unitLabel(u)}</option>
-                ))}
-              </optgroup>
-            </select>
-            <button
-              type="button"
-              className="icon-btn"
-              title="Remove"
-              onClick={() =>
-                setRows((rs) =>
-                  rs.length > 1 ? rs.filter((x) => x.key !== r.key) : rs)}
-            >
-              ✕
-            </button>
+              </div>
+            )}
           </div>
         ))}
         <button

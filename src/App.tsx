@@ -8,6 +8,7 @@ import { SwapRecipePage } from "./routes/SwapRecipe";
 import { GroceryPage } from "./routes/Grocery";
 import { RecipesPage } from "./routes/Recipes";
 import { AddRecipePage } from "./routes/AddRecipe";
+import { ImportRecipePage } from "./routes/ImportRecipe";
 import { RecipeDetailPage } from "./routes/RecipeDetail";
 import { SettingsPage } from "./routes/Settings";
 
@@ -31,6 +32,7 @@ export function App() {
             <Route path="/plan/:slot/swap" element={<SwapRecipePage />} />
             <Route path="/recipes" element={<RecipesPage />} />
             <Route path="/recipes/new" element={<AddRecipePage />} />
+            <Route path="/recipes/import" element={<ImportRecipePage />} />
             <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>

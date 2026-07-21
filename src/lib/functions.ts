@@ -171,6 +171,8 @@ export interface ImportRecipeResult {
   warnings: string[];
 }
 
+export type ImportDraft = ImportRecipeResult["draft"];
+
 export function importRecipe(url: string) {
   return callFn<ImportRecipeResult>("import-recipe", { url });
 }

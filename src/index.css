@@ -418,10 +418,47 @@ textarea {
 }
 
 /* ingredient rows */
+.ingredient-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .ingredient-row {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-left: 2px;
+}
+
+.chip.sug {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface);
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+.chip.sug:hover {
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+}
+
+.chip-static {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
 }
 
 .ingredient-row .amt {
