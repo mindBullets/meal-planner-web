@@ -162,6 +162,8 @@ export function PlanPage() {
   plan?.slots?.slots?.forEach((s) => slotsByKey.set(s.slot, s));
   const reconciliation = plan?.slots?.reconciliation ?? [];
   const warnings = plan?.warnings ?? [];
+  const planSlots = plan?.slots?.slots ?? [];
+  const allEmpty = planSlots.length > 0 && planSlots.every((s) => !s.recipeId);
 
   return (
     <div className="page">
@@ -200,6 +202,17 @@ export function PlanPage() {
             {warnings.map((w, i) => <li key={i}>{w}</li>)}
           </ul>
         </section>
+      )}
+
+      {allEmpty && (
+        <div className="empty">
+          <p>No meals could be planned yet.</p>
+          <p className="muted">
+            Add a few recipes and tag their meal slots, then Regenerate — the
+            planner picks from your tagged recipes.
+          </p>
+          <Link className="btn" to="/recipes/new">Add a recipe</Link>
+        </div>
       )}
 
       {!plan
