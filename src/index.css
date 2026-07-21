@@ -614,3 +614,48 @@ textarea {
 .allergen {
   color: #b8860b;
 }
+
+/* grocery list */
+.list-row.grocery {
+  gap: 10px;
+}
+
+.grocery-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qty {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.qty:hover {
+  border-color: var(--brand);
+}
+
+.btn.tiny {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.savebar {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}

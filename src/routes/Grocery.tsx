@@ -1,17 +1,248 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useKitchen } from "../lib/KitchenContext";
+import { listMembers, readWeekPlan, saveGroceryList } from "../lib/data";
+import { comingFridayUTC, weekLabel } from "../lib/week";
+import {
+  convert,
+  formatAmount,
+  toCanonical,
+  type UnitSystem,
+  unitLabel,
+} from "../lib/units";
+import type { GroceryLineItem } from "../lib/types";
 
-// Placeholder — the grocery list (read the stored array, edit quantities, "have it"
-// removal, whole-list save, unit-system display) lands with the plan build step.
+/** Same consolidation key the generator/merge use (id first, then normalized
+ *  name; unit always in the key so g and ml never collide). */
+function lineKey(l: GroceryLineItem): string {
+  const base = l.ingredientId
+    ? `id:${l.ingredientId}`
+    : `name:${l.ingredient.trim().toLowerCase()}`;
+  return `${base}|${l.unit}`;
+}
+
 export function GroceryPage() {
+  const { activeKitchenId, activeMemberId } = useKitchen();
+  const weekOf = comingFridayUTC();
+
+  const [items, setItems] = useState<GroceryLineItem[] | null>(null);
+  const [hasPlan, setHasPlan] = useState(false);
+  const [system, setSystem] = useState<UnitSystem>("metric");
+  const [loading, setLoading] = useState(true);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editAmt, setEditAmt] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!activeKitchenId) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    (async () => {
+      try {
+        const [plan, members] = await Promise.all([
+          readWeekPlan(activeKitchenId, weekOf),
+          listMembers(activeKitchenId),
+        ]);
+        if (cancelled) return;
+        setHasPlan(!!plan);
+        setItems(plan?.grocery_list ?? []);
+        const me = members.find((m) => m.id === activeMemberId);
+        if (me) setSystem(me.unit_pref);
+      } catch (e) {
+        if (!cancelled) setError((e as Error)?.message ?? String(e));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeKitchenId, activeMemberId, weekOf]);
+
+  function removeLine(key: string) {
+    setItems((it) => (it ? it.filter((l) => lineKey(l) !== key) : it));
+    setDirty(true);
+  }
+
+  function startEdit(l: GroceryLineItem) {
+    const d = convert(l.qtyCanonical, l.unit, system);
+    setEditing(lineKey(l));
+    setEditAmt(formatAmount(d.amount));
+  }
+
+  function commitEdit(l: GroceryLineItem) {
+    const d = convert(l.qtyCanonical, l.unit, system);
+    const amt = parseFloat(editAmt);
+    if (Number.isFinite(amt) && amt > 0) {
+      const c = toCanonical(amt, d.unit); // display unit → canonical g/ml
+      setItems((it) =>
+        it
+          ? it.map((x) =>
+            lineKey(x) === lineKey(l)
+              ? { ...x, qtyCanonical: c.qty, unit: c.unit }
+              : x
+          )
+          : it
+      );
+      setDirty(true);
+    }
+    setEditing(null);
+  }
+
+  async function save() {
+    if (!activeKitchenId || !items) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await saveGroceryList(activeKitchenId, weekOf, items);
+      setDirty(false);
+    } catch (e) {
+      setError((e as Error)?.message ?? String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copyList() {
+    if (!items) return;
+    const text = items
+      .map((l) => {
+        const d = convert(l.qtyCanonical, l.unit, system);
+        return `• ${l.ingredient} — ${formatAmount(d.amount)} ${unitLabel(d.unit)}`;
+      })
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError("Couldn't copy to the clipboard.");
+    }
+  }
+
+  if (loading) {
+    return <div className="page"><p className="muted">Loading…</p></div>;
+  }
+
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Grocery list</h1>
-        <Link className="btn secondary" to="/plan">← Back to plan</Link>
+        <div>
+          <h1>Grocery list</h1>
+          <p className="muted small">{weekLabel(weekOf)} · one week</p>
+        </div>
+        <Link className="btn secondary" to="/plan">← Plan</Link>
       </div>
-      <div className="empty">
-        <p>The grocery list is coming with the plan screen.</p>
-      </div>
+
+      {error && <div className="error">{error}</div>}
+
+      {!hasPlan
+        ? (
+          <div className="empty">
+            <p>No plan for this week yet.</p>
+            <Link className="btn" to="/plan">Go to the plan</Link>
+          </div>
+        )
+        : !items || items.length === 0
+        ? (
+          <div className="empty">
+            <p>Nothing to buy yet.</p>
+            <p className="muted">
+              Add recipes and regenerate the plan to build a shopping list.
+            </p>
+          </div>
+        )
+        : (
+          <>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <div className="segmented">
+                {(["metric", "imperial"] as UnitSystem[]).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={"seg" + (system === s ? " active" : "")}
+                    onClick={() => setSystem(s)}
+                  >
+                    {s === "metric" ? "Metric" : "Imperial"}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="btn secondary" onClick={copyList}>
+                {copied ? "Copied ✓" : "Copy list"}
+              </button>
+            </div>
+
+            <ul className="list panel">
+              {items.map((l) => {
+                const key = lineKey(l);
+                const d = convert(l.qtyCanonical, l.unit, system);
+                return (
+                  <li key={key} className="list-row grocery">
+                    <span className="grow">{l.ingredient}</span>
+                    {editing === key
+                      ? (
+                        <span className="grocery-edit">
+                          <input
+                            className="amt"
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            step="0.01"
+                            value={editAmt}
+                            autoFocus
+                            onChange={(e) => setEditAmt(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") commitEdit(l);
+                              if (e.key === "Escape") setEditing(null);
+                            }}
+                          />
+                          <span className="muted small">{unitLabel(d.unit)}</span>
+                          <button
+                            type="button"
+                            className="btn secondary tiny"
+                            onClick={() => commitEdit(l)}
+                          >
+                            Done
+                          </button>
+                        </span>
+                      )
+                      : (
+                        <button
+                          type="button"
+                          className="qty"
+                          onClick={() => startEdit(l)}
+                          title="Edit quantity"
+                        >
+                          {formatAmount(d.amount)} {unitLabel(d.unit)}
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      className="btn secondary tiny"
+                      onClick={() => removeLine(key)}
+                      title="Remove from the list"
+                    >
+                      Have it
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            {dirty && (
+              <div className="savebar">
+                <span className="muted small">Unsaved changes</span>
+                <button className="btn" onClick={save} disabled={saving}>
+                  {saving ? "Saving…" : "Save list"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
     </div>
   );
 }
