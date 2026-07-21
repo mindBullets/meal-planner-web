@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { extractPdfItems } from "../lib/pdf";
 import { parseNytPdf } from "../lib/recipeText";
 
@@ -38,9 +39,9 @@ export function ImportPdfPage() {
 
   return (
     <div className="page">
+      <BackLink to="/recipes">Recipes</BackLink>
       <div className="page-head">
         <h1>Import from PDF</h1>
-        <Link className="btn secondary" to="/recipes">← Back</Link>
       </div>
       <section className="panel">
         <p className="muted small">

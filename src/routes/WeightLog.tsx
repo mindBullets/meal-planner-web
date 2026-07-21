@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import {
   deleteWeightEntry,
   getMember,
@@ -110,9 +111,9 @@ export function WeightLogPage() {
 
   return (
     <div className="page">
+      <BackLink to="/settings/members">Household</BackLink>
       <div className="page-head">
         <h1>{member.name}'s weight</h1>
-        <Link className="btn secondary" to="/settings/members">← Household</Link>
       </div>
 
       {error && <div className="error">{error}</div>}

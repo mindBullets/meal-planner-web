@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
 import { useConfirm } from "../lib/ConfirmContext";
@@ -225,9 +226,9 @@ export function MembersPage() {
 
   return (
     <div className="page">
+      <BackLink to="/settings">Settings</BackLink>
       <div className="page-head">
         <h1>Household</h1>
-        <Link className="btn secondary" to="/settings">← Settings</Link>
       </div>
 
       {error && <div className="error">{error}</div>}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import {
   deletePreference,
@@ -119,19 +120,15 @@ export function MemberPreferencesPage() {
 
   return (
     <div className="page">
+      <BackLink to="/settings/members">Household</BackLink>
       <div className="page-head">
         <h1>{member.name}'s preferences</h1>
-        <div className="row" style={{ gap: 8 }}>
-          <Link
-            className="btn tiny secondary"
-            to={`/settings/members/${member.id}/weight`}
-          >
-            Weight log
-          </Link>
-          <Link className="btn tiny secondary" to="/settings/members">
-            ← Household
-          </Link>
-        </div>
+        <Link
+          className="btn tiny secondary"
+          to={`/settings/members/${member.id}/weight`}
+        >
+          Weight log
+        </Link>
       </div>
 
       {error && <div className="error">{error}</div>}

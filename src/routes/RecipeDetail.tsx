@@ -11,6 +11,7 @@ import { useConfirm } from "../lib/ConfirmContext";
 import { displayMeasure, type UnitSystem } from "../lib/units";
 import { type AccuracyStatus, type Macros, SLOT_LABEL } from "../lib/types";
 import { SkeletonRows } from "../components/Skeleton";
+import { BackLink } from "../components/BackLink";
 
 const ACCURACY_LABEL: Record<AccuracyStatus, string> = {
   verified: "USDA-verified",
@@ -135,6 +136,7 @@ export function RecipeDetailPage() {
 
   return (
     <div className="page">
+      <BackLink to="/recipes">Recipes</BackLink>
       <div className="page-head">
         <h1>{recipe.title}</h1>
         <div className="row" style={{ gap: 8 }}>
@@ -160,7 +162,6 @@ export function RecipeDetailPage() {
           >
             Delete
           </button>
-          <Link className="btn tiny secondary" to="/recipes">← Back</Link>
         </div>
       </div>
 

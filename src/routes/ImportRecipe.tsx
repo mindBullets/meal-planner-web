@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { importRecipe } from "../lib/functions";
 import {
   dedupePastedUrl,
@@ -38,9 +39,9 @@ export function ImportRecipePage() {
 
   return (
     <div className="page">
+      <BackLink to="/recipes">Recipes</BackLink>
       <div className="page-head">
         <h1>Import recipe</h1>
-        <Link className="btn secondary" to="/recipes">← Back</Link>
       </div>
 
       <section className="panel">

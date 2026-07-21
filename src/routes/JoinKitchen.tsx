@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import { redeemInvite } from "../lib/functions";
 
@@ -94,9 +95,9 @@ export function JoinKitchenPage() {
 
   return (
     <div className="page">
+      <BackLink to="/settings">Settings</BackLink>
       <div className="page-head">
         <h1>Join a kitchen</h1>
-        <Link className="btn secondary" to="/settings">← Settings</Link>
       </div>
       <section className="panel">
         <form onSubmit={submit} className="stack">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
 import { createInvite, deleteInvite, type Invite, listInvites } from "../lib/data";
@@ -77,9 +77,9 @@ export function InvitePage() {
 
   return (
     <div className="page">
+      <BackLink to="/settings">Settings</BackLink>
       <div className="page-head">
         <h1>Invite to {activeKitchenName}</h1>
-        <Link className="btn secondary" to="/settings">← Settings</Link>
       </div>
 
       <section className="panel">

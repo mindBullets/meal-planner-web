@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { getMember, updateMember } from "../lib/data";
 import { computeMacros, suggestMaintenance } from "../lib/functions";
 import {
@@ -161,9 +162,9 @@ export function MemberMacrosPage() {
   if (member.role === "child") {
     return (
       <div className="page">
+        <BackLink to="/settings/members">Household</BackLink>
         <div className="page-head">
           <h1>{member.name}</h1>
-          <Link className="btn secondary" to="/settings/members">← Household</Link>
         </div>
         <div className="empty">
           <p>Children aren't given a calorie target.</p>
@@ -175,9 +176,9 @@ export function MemberMacrosPage() {
 
   return (
     <div className="page">
+      <BackLink to="/settings/members">Household</BackLink>
       <div className="page-head">
         <h1>{member.name}'s targets</h1>
-        <Link className="btn secondary" to="/settings/members">← Household</Link>
       </div>
 
       {error && <div className="error">{error}</div>}

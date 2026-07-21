@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
 import { listMembers, readWeekPlan, saveGroceryList } from "../lib/data";
@@ -131,12 +132,12 @@ export function GroceryPage() {
 
   return (
     <div className="page">
+      <BackLink to="/plan">Plan</BackLink>
       <div className="page-head">
         <div>
           <h1>Grocery list</h1>
           <p className="muted small">{weekLabel(weekOf)} · one week</p>
         </div>
-        <Link className="btn secondary" to="/plan">← Plan</Link>
       </div>
 
       {error && <div className="error">{error}</div>}

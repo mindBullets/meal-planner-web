@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
 import {
@@ -273,9 +274,9 @@ export function AddRecipePage() {
 
   return (
     <div className="page">
+      <BackLink to="/recipes">Recipes</BackLink>
       <div className="page-head">
         <h1>{isEdit ? "Edit recipe" : draft ? "Review import" : "Add recipe"}</h1>
-        <Link className="btn secondary" to="/recipes">← Back</Link>
       </div>
 
       {draft && (
