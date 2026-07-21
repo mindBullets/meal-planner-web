@@ -375,3 +375,157 @@ button.secondary:hover {
   flex-direction: column;
   gap: 8px;
 }
+
+textarea {
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  resize: vertical;
+}
+
+/* meal-slot chips */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chip:hover {
+  border-color: var(--brand);
+}
+
+.chip.active {
+  background: var(--brand);
+  color: #fff;
+  border-color: var(--brand);
+}
+
+.chip.active:hover {
+  background: var(--brand-press);
+}
+
+/* ingredient rows */
+.ingredient-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ingredient-row .amt {
+  width: 78px;
+}
+
+.ingredient-row .unit {
+  width: 96px;
+}
+
+.icon-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.icon-btn:hover {
+  background: var(--bg);
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.macros label {
+  flex: 1;
+  min-width: 90px;
+}
+
+/* ingredient picker */
+.picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.picker-input {
+  width: 100%;
+}
+
+.picker-input.matched {
+  border-color: var(--brand);
+}
+
+.picker-input.unmatched {
+  border-color: #d9a441;
+}
+
+.pick-ok {
+  position: absolute;
+  right: 10px;
+  color: var(--brand);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.picker-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+.picker-item {
+  text-align: left;
+  background: none;
+  color: var(--text);
+  border: none;
+  border-radius: 7px;
+  padding: 9px 10px;
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.picker-item:hover {
+  background: var(--bg);
+}
+
+.picker-item.add {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.tag-mini {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
