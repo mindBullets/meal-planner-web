@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   deleteRecipe,
@@ -6,8 +6,15 @@ import {
   type RecipeDetail,
   setRecipeFavorite,
 } from "../lib/data";
+import { verifyRecipe } from "../lib/functions";
 import { displayMeasure, type UnitSystem } from "../lib/units";
-import { SLOT_LABEL } from "../lib/types";
+import { type AccuracyStatus, type Macros, SLOT_LABEL } from "../lib/types";
+
+const ACCURACY_LABEL: Record<AccuracyStatus, string> = {
+  verified: "USDA-verified",
+  discrepancy: "differs from USDA",
+  computed: "as entered",
+};
 
 export function RecipeDetailPage() {
   const { recipeId } = useParams();
@@ -18,19 +25,48 @@ export function RecipeDetailPage() {
   const [system, setSystem] = useState<UnitSystem>("metric");
   const [fav, setFav] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!recipeId) return;
+    try {
+      const d = await getRecipeDetail(recipeId);
+      setDetail(d);
+      setFav(d.recipe.is_favorite);
+    } catch (e) {
+      setError((e as Error)?.message ?? String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [recipeId]);
 
   useEffect(() => {
-    if (!recipeId) return;
     setLoading(true);
     setError(null);
-    getRecipeDetail(recipeId)
-      .then((d) => {
-        setDetail(d);
-        setFav(d.recipe.is_favorite);
-      })
-      .catch((e) => setError(e?.message ?? String(e)))
-      .finally(() => setLoading(false));
-  }, [recipeId]);
+    load();
+  }, [load]);
+
+  async function verify() {
+    if (!detail) return;
+    setVerifying(true);
+    setVerifyMsg(null);
+    setError(null);
+    const { data, error } = await verifyRecipe(detail.recipe.id);
+    if (error) {
+      setVerifyMsg(
+        error.error === "not_configured"
+          ? "Nutrition verification isn't set up on the server (USDA key)."
+          : error.messages.join(" ") || "Verification failed.",
+      );
+      setVerifying(false);
+      return;
+    }
+    const outcome = data?.verification.outcome ?? "computed";
+    setVerifyMsg(`Result: ${outcome.replace("_", " ")}.`);
+    await load(); // re-read to pick up the stamped accuracy_status / computed macros
+    setVerifying(false);
+  }
 
   async function toggleFavorite() {
     if (!detail) return;
@@ -68,6 +104,13 @@ export function RecipeDetailPage() {
 
   const { recipe, ingredients, steps } = detail;
   const slots = [...new Set(recipe.eligible_slots.map((s) => SLOT_LABEL[s]))];
+  const acc = recipe.accuracy_status;
+  const accBadge = acc === "verified"
+    ? "badge ok"
+    : acc === "discrepancy"
+    ? "badge warn-badge"
+    : "badge";
+  const nutrition: Macros | null = recipe.computed_macros ?? recipe.stated_macros;
 
   return (
     <div className="page">
@@ -100,6 +143,51 @@ export function RecipeDetailPage() {
         {recipe.servings} servings · {recipe.kind}
         {slots.length ? ` · ${slots.join(", ")}` : " · untagged"}
       </p>
+
+      <section className="panel">
+        <div
+          className="row"
+          style={{ justifyContent: "space-between", alignItems: "center" }}
+        >
+          <h2 style={{ margin: 0 }}>
+            Nutrition <span className={accBadge}>{ACCURACY_LABEL[acc]}</span>
+          </h2>
+          <button
+            className="btn tiny secondary"
+            onClick={verify}
+            disabled={verifying}
+          >
+            {verifying ? "Verifying…" : "Verify with USDA"}
+          </button>
+        </div>
+        {nutrition
+          ? (
+            <div className="macro-preview">
+              <div className="macro-tile">
+                <span className="macro-n">{Math.round(nutrition.kcal)}</span>
+                <span className="macro-l">kcal</span>
+              </div>
+              <div className="macro-tile">
+                <span className="macro-n">{Math.round(nutrition.proteinG)}g</span>
+                <span className="macro-l">protein</span>
+              </div>
+              <div className="macro-tile">
+                <span className="macro-n">{Math.round(nutrition.carbG)}g</span>
+                <span className="macro-l">carbs</span>
+              </div>
+              <div className="macro-tile">
+                <span className="macro-n">{Math.round(nutrition.fatG)}g</span>
+                <span className="macro-l">fat</span>
+              </div>
+            </div>
+          )
+          : <p className="muted small">No nutrition entered.</p>}
+        <p className="muted small">
+          Per serving. "Verify" cross-checks ingredients against the USDA
+          database.
+        </p>
+        {verifyMsg && <p className="muted small">{verifyMsg}</p>}
+      </section>
 
       <div className="row" style={{ justifyContent: "flex-end" }}>
         <div className="segmented">

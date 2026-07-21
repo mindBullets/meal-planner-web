@@ -188,6 +188,28 @@ export function suggestMaintenance(bodyweightG: number, activity: ActivityLevel)
   });
 }
 
+export interface VerifyRecipeResult {
+  op: string;
+  recipeId: string;
+  servings: number;
+  verification: {
+    outcome:
+      | "verified"
+      | "discrepancy"
+      | "computed"
+      | "incomplete"
+      | "no_ingredients";
+    stamped: boolean;
+    computed: Macros | null;
+    stated: Macros | null;
+  };
+  warnings: string[];
+}
+
+export function verifyRecipe(recipeId: string) {
+  return callFn<VerifyRecipeResult>("verify-recipe", { recipeId });
+}
+
 export interface ComputeMacrosInput {
   maintenanceKcal: number;
   phase: PhaseType;
