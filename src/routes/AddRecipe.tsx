@@ -1,8 +1,13 @@
-import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
-import { insertRecipe, type NewRecipeIngredient } from "../lib/data";
+import {
+  getRecipeDetail,
+  insertRecipe,
+  type NewRecipeIngredient,
+  updateRecipe,
+} from "../lib/data";
 import type { ImportDraft } from "../lib/functions";
 import {
   IngredientPicker,
@@ -21,6 +26,7 @@ import {
   type DishKind,
   type Macros,
   type MealSlot,
+  type RecipeIngredient,
 } from "../lib/types";
 
 const SLOT_FORM_LABEL: Record<MealSlot, string> = {
@@ -90,11 +96,28 @@ function rowsFromDraft(draft: ImportDraft): IngRow[] {
   });
 }
 
+/** Build editable rows from an existing recipe's stored ingredients (matched). */
+function rowsFromRecipe(ings: RecipeIngredient[]): IngRow[] {
+  if (ings.length === 0) return [newRow()];
+  return ings.map((ing) => ({
+    key: `r${rowSeq++}`,
+    pick: { ingredientId: ing.ingredient_id, name: ing.name },
+    amount: ing.display_amount != null
+      ? String(ing.display_amount)
+      : String(ing.qty_canonical),
+    unit: ing.display_unit && ALL_UNITS.includes(ing.display_unit)
+      ? ing.display_unit
+      : ing.unit,
+  }));
+}
+
 export function AddRecipePage() {
   const { activeKitchenId } = useKitchen();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
+  const { recipeId: editId } = useParams();
+  const isEdit = !!editId;
   const draft =
     (location.state as { draft?: ImportDraft } | null)?.draft ?? null;
   const importWarnings =
@@ -118,10 +141,42 @@ export function AddRecipePage() {
     draft?.macros ? String(draft.macros.carbG) : "",
   );
   const [fat, setFat] = useState(draft?.macros ? String(draft.macros.fatG) : "");
-  const sourceUrl = draft?.sourceUrl ?? null;
+  const [sourceUrl, setSourceUrl] = useState<string | null>(
+    draft?.sourceUrl ?? null,
+  );
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editLoading, setEditLoading] = useState(isEdit);
+
+  // Edit mode: load the existing recipe and prefill every field.
+  useEffect(() => {
+    if (!editId) return;
+    let cancelled = false;
+    getRecipeDetail(editId)
+      .then(({ recipe, ingredients, steps }) => {
+        if (cancelled) return;
+        setTitle(recipe.title);
+        setServings(String(recipe.servings));
+        setKind(recipe.kind);
+        setSlots(new Set(recipe.eligible_slots));
+        setSourceUrl(recipe.source_url);
+        setRows(rowsFromRecipe(ingredients));
+        setStepsText(steps.map((s) => s.text).join("\n"));
+        const m = recipe.stated_macros;
+        setKcal(m ? String(m.kcal) : "");
+        setProtein(m ? String(m.proteinG) : "");
+        setCarb(m ? String(m.carbG) : "");
+        setFat(m ? String(m.fatG) : "");
+      })
+      .catch((e) => setError((e as Error)?.message ?? String(e)))
+      .finally(() => {
+        if (!cancelled) setEditLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editId]);
 
   function toggleSlot(s: MealSlot) {
     setSlots((prev) => {
@@ -179,21 +234,31 @@ export function AddRecipePage() {
       ? { kcal: k, proteinG: posNum(protein), carbG: posNum(carb), fatG: posNum(fat) }
       : null;
 
+    const payload = {
+      title: title.trim(),
+      servings: sv,
+      kind,
+      eligibleSlots: [...slots],
+      statedMacros: macros,
+      sourceUrl,
+      ingredients,
+      steps,
+    };
+
     setBusy(true);
     try {
-      const id = await insertRecipe({
-        kitchenId: activeKitchenId,
-        title: title.trim(),
-        servings: sv,
-        kind,
-        eligibleSlots: [...slots],
-        statedMacros: macros,
-        sourceUrl,
-        ingredients,
-        steps,
-      });
-      toast(draft ? "Recipe imported" : "Recipe saved");
-      navigate(`/recipes/${id}`, { replace: true });
+      if (isEdit && editId) {
+        await updateRecipe(editId, payload);
+        toast("Recipe updated");
+        navigate(`/recipes/${editId}`, { replace: true });
+      } else {
+        const id = await insertRecipe({
+          kitchenId: activeKitchenId,
+          ...payload,
+        });
+        toast(draft ? "Recipe imported" : "Recipe saved");
+        navigate(`/recipes/${id}`, { replace: true });
+      }
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
     } finally {
@@ -202,11 +267,14 @@ export function AddRecipePage() {
   }
 
   if (!activeKitchenId) return null;
+  if (editLoading) {
+    return <div className="page"><p className="muted">Loading…</p></div>;
+  }
 
   return (
     <div className="page">
       <div className="page-head">
-        <h1>{draft ? "Review import" : "Add recipe"}</h1>
+        <h1>{isEdit ? "Edit recipe" : draft ? "Review import" : "Add recipe"}</h1>
         <Link className="btn secondary" to="/recipes">← Back</Link>
       </div>
 
@@ -418,7 +486,9 @@ export function AddRecipePage() {
           {slots.size} slot{slots.size === 1 ? "" : "s"}
         </span>
         <button className="btn" onClick={save} disabled={busy}>
-          {busy ? "Saving…" : "Save recipe"}
+          {busy
+            ? (isEdit ? "Updating…" : "Saving…")
+            : (isEdit ? "Update recipe" : "Save recipe")}
         </button>
       </div>
     </div>

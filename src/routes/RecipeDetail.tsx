@@ -140,6 +140,12 @@ export function RecipeDetailPage() {
           >
             {fav ? "★ Favorite" : "☆ Favorite"}
           </button>
+          <Link
+            className="btn tiny secondary"
+            to={`/recipes/${recipe.id}/edit`}
+          >
+            Edit
+          </Link>
           <button
             type="button"
             className="btn tiny secondary"

@@ -368,6 +368,63 @@ export async function insertRecipe(input: NewRecipeInput): Promise<string> {
   return recipeId;
 }
 
+/** Update a recipe's spine + replace its ingredients and steps. Not
+ *  transactional (mirrors insertRecipe); the recipe row is updated first. */
+export async function updateRecipe(
+  recipeId: string,
+  input: Omit<NewRecipeInput, "kitchenId">,
+): Promise<void> {
+  const { error: e1 } = await supabase
+    .from("recipe")
+    .update({
+      title: input.title,
+      servings: input.servings,
+      kind: input.kind,
+      eligible_slots: input.eligibleSlots,
+      stated_macros: input.statedMacros,
+      source_url: input.sourceUrl,
+    })
+    .eq("id", recipeId);
+  if (e1) throw e1;
+
+  const delIng = await supabase
+    .from("recipe_ingredient")
+    .delete()
+    .eq("recipe_id", recipeId);
+  if (delIng.error) throw delIng.error;
+  if (input.ingredients.length) {
+    const { error: e2 } = await supabase.from("recipe_ingredient").insert(
+      input.ingredients.map((g) => ({
+        recipe_id: recipeId,
+        ingredient_id: g.ingredientId,
+        name: g.name,
+        qty_canonical: g.qtyCanonical,
+        unit: g.unit,
+        role: g.role,
+        display_amount: g.displayAmount,
+        display_unit: g.displayUnit,
+      })),
+    );
+    if (e2) throw e2;
+  }
+
+  const delStep = await supabase
+    .from("recipe_step")
+    .delete()
+    .eq("recipe_id", recipeId);
+  if (delStep.error) throw delStep.error;
+  if (input.steps.length) {
+    const { error: e3 } = await supabase.from("recipe_step").insert(
+      input.steps.map((text, idx) => ({
+        recipe_id: recipeId,
+        step_order: idx + 1,
+        text,
+      })),
+    );
+    if (e3) throw e3;
+  }
+}
+
 // ---- ingredient catalog ----
 
 /** Substring search on `name` (matches iOS: NOT normalized, NOT aliases). */

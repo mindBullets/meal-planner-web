@@ -81,6 +81,7 @@ export function App() {
               <Route path="/recipes/import" element={<ImportRecipePage />} />
             <Route path="/recipes/import-pdf" element={<ImportPdfPage />} />
               <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
+            <Route path="/recipes/:recipeId/edit" element={<AddRecipePage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/settings/members" element={<MembersPage />} />
               <Route
