@@ -67,6 +67,11 @@ export function RecipesPage() {
               aria-label="Search recipes"
               style={{ width: "100%" }}
             />
+            <p className="muted small">
+              {query.trim()
+                ? `${visible.length} of ${recipes.length}`
+                : `${recipes.length} recipe${recipes.length === 1 ? "" : "s"}`}
+            </p>
             {visible.length === 0
               ? <p className="muted small">No recipes match "{query}".</p>
               : (
