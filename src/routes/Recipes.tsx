@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
 import { listRecipes } from "../lib/data";
@@ -9,6 +9,7 @@ export function RecipesPage() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     if (!activeKitchenId) return;
@@ -19,6 +20,17 @@ export function RecipesPage() {
       .catch((e) => setError(e?.message ?? String(e)))
       .finally(() => setLoading(false));
   }, [activeKitchenId]);
+
+  // Favorites first, then alphabetical; filtered by title.
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return recipes
+      .filter((r) => !q || r.title.toLowerCase().includes(q))
+      .sort((a, b) => {
+        if (a.is_favorite !== b.is_favorite) return a.is_favorite ? -1 : 1;
+        return a.title.localeCompare(b.title);
+      });
+  }, [recipes, query]);
 
   return (
     <div className="page">
@@ -45,27 +57,43 @@ export function RecipesPage() {
           </div>
         )
         : (
-          <ul className="list">
-            {recipes.map((r) => {
-              const slots = [
-                ...new Set(r.eligible_slots.map((s) => SLOT_LABEL[s])),
-              ];
-              return (
-                <li key={r.id} className="list-row">
-                  <Link to={`/recipes/${r.id}`} className="grow">
-                    <strong>
-                      {r.is_favorite && <span className="star">★ </span>}
-                      {r.title}
-                    </strong>
-                    <span className="muted small">{" · "}{r.servings} servings</span>
-                  </Link>
-                  <span className="muted small">
-                    {slots.length ? slots.join(", ") : "untagged"}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            <input
+              type="search"
+              placeholder="Search recipes…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search recipes"
+              style={{ width: "100%" }}
+            />
+            {visible.length === 0
+              ? <p className="muted small">No recipes match "{query}".</p>
+              : (
+                <ul className="list">
+                  {visible.map((r) => {
+                    const slots = [
+                      ...new Set(r.eligible_slots.map((s) => SLOT_LABEL[s])),
+                    ];
+                    return (
+                      <li key={r.id} className="list-row">
+                        <Link to={`/recipes/${r.id}`} className="grow">
+                          <strong>
+                            {r.is_favorite && <span className="star">★ </span>}
+                            {r.title}
+                          </strong>
+                          <span className="muted small">
+                            {" · "}{r.servings} servings
+                          </span>
+                        </Link>
+                        <span className="muted small">
+                          {slots.length ? slots.join(", ") : "untagged"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+          </>
         )}
     </div>
   );
