@@ -900,6 +900,71 @@ textarea {
   color: var(--muted);
 }
 
+/* macro-first editor: three gram inputs, calories as a derived tile */
+.macro-in {
+  width: 100%;
+  text-align: center;
+  font-size: var(--text-title);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed var(--border);
+  border-radius: 0;
+  padding: 0 0 2px;
+}
+
+.macro-in:focus {
+  outline: none;
+  border-bottom: 1px solid var(--brand);
+}
+
+.macro-tile.out .macro-n {
+  color: var(--text);
+}
+
+.rec-line {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  font-size: var(--text-overline);
+  font-weight: 600;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.rec-line:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+.rec-line:disabled,
+.rec-line.static {
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
+}
+
+details.basis summary {
+  cursor: pointer;
+  font-size: var(--text-caption);
+  color: var(--muted);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: var(--track-overline);
+}
+
+details.basis summary .muted.small {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 500;
+}
+
+details.basis[open] summary {
+  margin-bottom: 8px;
+}
+
 /* modal / confirm dialog */
 .modal-overlay {
   position: fixed;
