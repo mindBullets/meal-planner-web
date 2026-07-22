@@ -1397,6 +1397,89 @@ details.basis[open] summary {
   padding: 1px 5px;
 }
 
+/* weekly plan: per-member macro budget (replaces the warning banner) */
+.budget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.budget-tile {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.budget-name {
+  font-size: var(--text-ui);
+  font-weight: 700;
+  letter-spacing: var(--track-title);
+}
+
+.budget-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.budget-label {
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--muted);
+  min-width: 74px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-label b {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.budget-label.over,
+.budget-label.over b {
+  color: var(--error);
+}
+
+.budget-meter {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.budget-fill {
+  height: 100%;
+  background: var(--brand);
+  border-radius: 3px;
+}
+
+.budget-fill.over {
+  background: var(--error);
+}
+
+.plan-notes summary {
+  cursor: pointer;
+  font-size: var(--text-caption);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.plan-notes[open] summary {
+  margin-bottom: 6px;
+}
+
+.plan-notes .bullets {
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+
 /* weekly plan */
 .week-nav {
   display: flex;

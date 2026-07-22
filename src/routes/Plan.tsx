@@ -13,6 +13,7 @@ import {
 import { editPlan, generatePlan } from "../lib/functions";
 import { addDaysISO, comingFridayUTC, weekLabel } from "../lib/week";
 import { SkeletonRows } from "../components/Skeleton";
+import { MacroBudget } from "../components/MacroBudget";
 import { OverflowMenu } from "../components/OverflowMenu";
 import { RecipeQuickView } from "../components/RecipeQuickView";
 import {
@@ -304,7 +305,11 @@ export function PlanPage() {
     entriesByKey.set(s.slot, arr);
   });
   const reconciliation = plan?.slots?.reconciliation ?? [];
-  const warnings = plan?.warnings ?? [];
+  // The per-member "outside ±10%" lines are redundant with the macro budget
+  // widget — only the remaining notes (cooldown reuse, missing macros…) show.
+  const warnings = (plan?.warnings ?? []).filter(
+    (w) => !/outside ±\d+% of target/.test(w),
+  );
   const planSlots = plan?.slots?.slots ?? [];
   const allEmpty = planSlots.length > 0 && planSlots.every((s) => !s.recipeId);
   const canEdit = !isPast;
@@ -394,13 +399,19 @@ export function PlanPage() {
       {notice && <div className="notice">{notice}</div>}
       {error && <div className="error">{error}</div>}
 
+      {reconciliation.length > 0 && (
+        <MacroBudget reconciliation={reconciliation} nameOf={nameOf} />
+      )}
+
       {warnings.length > 0 && (
-        <section className="panel warn">
-          <h2>Heads up</h2>
+        <details className="plan-notes">
+          <summary>
+            {warnings.length} note{warnings.length === 1 ? "" : "s"}
+          </summary>
           <ul className="bullets">
             {warnings.map((w, i) => <li key={i}>{w}</li>)}
           </ul>
-        </section>
+        </details>
       )}
 
       {allEmpty && (
@@ -635,33 +646,6 @@ export function PlanPage() {
                 );
               })}
 
-              {reconciliation.length > 0 && (
-                <section className="panel">
-                  <h2>Daily targets</h2>
-                  <ul className="list">
-                    {reconciliation.map((r) => (
-                      <li key={r.memberId} className="list-row">
-                        <span>{nameOf(r.memberId)}</span>
-                        <span className="muted small">
-                          {Math.round(r.achievedTotal.kcal)} /{" "}
-                          {Math.round(r.dailyTarget.kcal)} kcal
-                          <span
-                            className={"badge " +
-                              (r.withinTolerance ? "ok" : "warn-badge")}
-                          >
-                            {r.withinTolerance
-                              ? "on target"
-                              : `${Math.round(r.residual.kcal)} off`}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="muted small">
-                    Targets are per person per day, summed across all meals.
-                  </p>
-                </section>
-              )}
           </div>
         )}
 
