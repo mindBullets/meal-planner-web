@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
 import { listMembers, readWeekPlan, saveGroceryList } from "../lib/data";
@@ -138,11 +137,18 @@ export function GroceryPage() {
 
   return (
     <div className="page">
-      <BackLink to={planTo}>Plan</BackLink>
-      <div className="page-head">
-        <div>
-          <h1>Grocery list</h1>
-          <p className="muted small">{weekLabel(weekOf)} · one week</p>
+      <div className="page-head plan-head">
+        <div className="plan-head-left">
+          <span className="week-title">
+            {weekOf === comingFridayUTC() ? "This week" : weekLabel(weekOf)}
+          </span>
+          <span className="muted small">· grocery</span>
+        </div>
+        <div className="plan-head-right">
+          <div className="seg" role="tablist" aria-label="Plan or grocery">
+            <Link className="seg-off" role="tab" to={planTo}>Plan</Link>
+            <span className="seg-on" role="tab" aria-selected="true">Grocery</span>
+          </div>
         </div>
       </div>
 

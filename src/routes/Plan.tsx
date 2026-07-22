@@ -13,6 +13,7 @@ import {
 import { editPlan, generatePlan } from "../lib/functions";
 import { addDaysISO, comingFridayUTC, weekLabel } from "../lib/week";
 import { SkeletonRows } from "../components/Skeleton";
+import { OverflowMenu } from "../components/OverflowMenu";
 import { RecipeQuickView } from "../components/RecipeQuickView";
 import {
   ALL_SLOTS,
@@ -310,84 +311,58 @@ export function PlanPage() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <div className="week-nav">
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Previous week"
-              onClick={() => gotoWeek(addDaysISO(weekOf, -7))}
-            >
-              ‹
-            </button>
-            <h1>{isCurrent ? "This week" : weekLabel(weekOf)}</h1>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Next week"
-              onClick={() => gotoWeek(addDaysISO(weekOf, 7))}
-            >
-              ›
-            </button>
-            {!isCurrent && (
-              <button
-                type="button"
-                className="btn tiny secondary"
-                onClick={() => gotoWeek(currentWeek)}
-              >
-                Today
-              </button>
-            )}
-          </div>
-          <p className="muted small week-select-row">
-            <select
-              className="week-select"
-              value={weekOf}
-              onChange={(e) => gotoWeek(e.target.value)}
-              aria-label="Jump to a week"
-            >
-              {weekOptions.map((w) => (
-                <option key={w} value={w}>
-                  {weekLabel(w)}
-                  {w === currentWeek
-                    ? " — this week"
-                    : plannedWeeks.has(w)
-                    ? " · planned"
-                    : ""}
-                </option>
-              ))}
-            </select>
-            {isPast && <span className="badge">past</span>}
-            {plan && (
-              <span
-                className={"badge " + (plan.status === "approved" ? "ok" : "")}
-              >
-                {plan.status}
-              </span>
-            )}
-          </p>
-        </div>
-        <div className="row" style={{ gap: 8 }}>
+      <div className="page-head plan-head">
+        <div className="plan-head-left">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Previous week"
+            onClick={() => gotoWeek(addDaysISO(weekOf, -7))}
+          >
+            ‹
+          </button>
+          <select
+            className="week-title-select"
+            value={weekOf}
+            onChange={(e) => gotoWeek(e.target.value)}
+            aria-label="Select a week"
+          >
+            {weekOptions.map((w) => (
+              <option key={w} value={w}>
+                {w === currentWeek ? "This week" : weekLabel(w)}
+                {w === currentWeek
+                  ? ""
+                  : plannedWeeks.has(w)
+                  ? " · planned"
+                  : ""}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Next week"
+            onClick={() => gotoWeek(addDaysISO(weekOf, 7))}
+          >
+            ›
+          </button>
+          {isPast && <span className="badge">past</span>}
           {plan && (
-            <Link className="btn secondary" to={`/plan/grocery${weekQS}`}>
-              Grocery
-            </Link>
-          )}
-          {canEdit && (
-            <button
-              className="btn secondary"
-              onClick={openCopy}
-              disabled={busy}
-              title="Copy another week's plan into this week"
+            <span
+              className={"badge " + (plan.status === "approved" ? "ok" : "")}
             >
-              Copy week…
-            </button>
+              {plan.status}
+            </span>
           )}
-          {canEdit && plan && (
-            <button className="btn secondary" onClick={regenerate} disabled={busy}>
-              Regenerate
-            </button>
+        </div>
+        <div className="plan-head-right">
+          {plan && (
+            <div className="seg" role="tablist" aria-label="Plan or grocery">
+              <span className="seg-on" role="tab" aria-selected="true">Plan</span>
+              <Link className="seg-off" role="tab" to={`/plan/grocery${weekQS}`}>
+                Grocery
+              </Link>
+            </div>
           )}
           {canEdit && !plan && !isCurrent && (
             <button className="btn" onClick={runGenerate} disabled={busy}>
@@ -398,6 +373,20 @@ export function PlanPage() {
             <button className="btn" onClick={approve} disabled={busy}>
               Approve
             </button>
+          )}
+          {canEdit && (
+            <OverflowMenu
+              items={[
+                { label: "Copy week…", onSelect: openCopy, disabled: busy },
+                ...(plan
+                  ? [{
+                    label: "Regenerate",
+                    onSelect: regenerate,
+                    disabled: busy,
+                  }]
+                  : []),
+              ]}
+            />
           )}
         </div>
       </div>
