@@ -180,6 +180,51 @@ export async function listKitchenPreferences(
   return byMember;
 }
 
+export interface RecipeComposition {
+  servings: number;
+  ingredients: {
+    name: string;
+    qtyCanonical: number;
+    unit: "g" | "ml";
+    role: "structural" | "removable";
+  }[];
+}
+
+/** Every recipe's servings + ingredient quantities, keyed by recipe id — for
+ *  the plan's per-person gram breakdown. Quantities are WHOLE-RECIPE totals;
+ *  per-serving = qtyCanonical / servings (see buildGroceryList). */
+export async function listRecipeCompositions(
+  kitchenId: string,
+): Promise<Map<string, RecipeComposition>> {
+  const { data, error } = await supabase
+    .from("recipe")
+    .select("id, servings, recipe_ingredient(name, qty_canonical, unit, role)")
+    .eq("kitchen_id", kitchenId);
+  if (error) throw error;
+  const byId = new Map<string, RecipeComposition>();
+  for (const r of (data ?? []) as {
+    id: string;
+    servings: number;
+    recipe_ingredient: {
+      name: string;
+      qty_canonical: number;
+      unit: "g" | "ml";
+      role: "structural" | "removable";
+    }[];
+  }[]) {
+    byId.set(r.id, {
+      servings: r.servings > 0 ? r.servings : 1,
+      ingredients: (r.recipe_ingredient ?? []).map((i) => ({
+        name: i.name,
+        qtyCanonical: i.qty_canonical,
+        unit: i.unit,
+        role: i.role,
+      })),
+    });
+  }
+  return byId;
+}
+
 export async function listPreferences(
   memberId: string,
 ): Promise<IngredientPreference[]> {

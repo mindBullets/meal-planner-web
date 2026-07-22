@@ -1653,6 +1653,35 @@ a.slot-title:hover {
   font-variant-numeric: tabular-nums; /* per-member ×/kcal columns align */
 }
 
+/* per-member portion: name + kcal on top, ingredient grams beneath */
+.portions li.portion {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portion-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.portion-grams {
+  font-size: var(--text-label);
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.portion-grams b {
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.portion-grams .dot-sep {
+  margin: 0 6px;
+  color: var(--border);
+}
+
 .badge.ok {
   color: var(--brand);
   border-color: var(--brand);

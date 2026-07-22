@@ -7,7 +7,9 @@ import {
   approvePlan,
   copyWeekPlan,
   listMembers,
+  listRecipeCompositions,
   listWeekPlans,
+  type RecipeComposition,
   readWeekPlan,
 } from "../lib/data";
 import { editPlan, generatePlan } from "../lib/functions";
@@ -32,6 +34,28 @@ function kcalOf(m: Macros): string {
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Per-person grams of each ingredient for one member's portion:
+ *  (whole-recipe qty ÷ servings) × the member's serving scale. Omitted
+ *  ingredients are excluded (they're not on this person's plate); sorted
+ *  biggest-first so the real components lead the spices. */
+function portionGrams(
+  comp: RecipeComposition | undefined,
+  scale: number,
+  omitted: string[],
+): { name: string; grams: number; unit: "g" | "ml" }[] {
+  if (!comp) return [];
+  const drop = new Set(omitted.map((s) => s.trim().toLowerCase()));
+  return comp.ingredients
+    .filter((i) => !drop.has(i.name.trim().toLowerCase()))
+    .map((i) => ({
+      name: i.name,
+      unit: i.unit,
+      grams: Math.round((i.qtyCanonical / comp.servings) * scale),
+    }))
+    .filter((i) => i.grams >= 1)
+    .sort((a, b) => b.grams - a.grams);
+}
+
 export function PlanPage() {
   const { activeKitchenId } = useKitchen();
   const toast = useToast();
@@ -55,6 +79,9 @@ export function PlanPage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<MealSlot | null>(null);
   const [plannedWeeks, setPlannedWeeks] = useState<Set<string>>(new Set());
+  const [compositions, setCompositions] = useState<
+    Map<string, RecipeComposition>
+  >(new Map());
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyChoices, setCopyChoices] = useState<
     { week_of: string; status: string }[]
@@ -108,14 +135,16 @@ export function PlanPage() {
     setPlan(null);
     (async () => {
       try {
-        const [mem, existing, weeks] = await Promise.all([
+        const [mem, existing, weeks, comps] = await Promise.all([
           listMembers(activeKitchenId),
           readWeekPlan(activeKitchenId, weekOf),
           listWeekPlans(activeKitchenId, 30),
+          listRecipeCompositions(activeKitchenId),
         ]);
         if (cancelled) return;
         setMembers(mem);
         setPlannedWeeks(new Set(weeks.map((w) => w.week_of)));
+        setCompositions(comps);
         if (existing) setPlan(existing);
         else if (isCurrent) await runGenerate();
       } catch (e) {
@@ -451,14 +480,37 @@ export function PlanPage() {
                 const entryBody = (s: SlotAssignment, canAddBack: boolean) => (
                   <>
                     <ul className="portions">
-                      {s.portions.map((p) => (
-                        <li key={p.memberId}>
-                          <span>{nameOf(p.memberId)}</span>
-                          <span className="muted small">
-                            {p.servings.toFixed(2)}× · {kcalOf(p.achieved)}
-                          </span>
-                        </li>
-                      ))}
+                      {s.portions.map((p) => {
+                        const grams = s.recipeId
+                          ? portionGrams(
+                            compositions.get(s.recipeId),
+                            p.servings,
+                            s.appliedOmissions,
+                          )
+                          : [];
+                        return (
+                          <li key={p.memberId} className="portion">
+                            <div className="portion-head">
+                              <span>{nameOf(p.memberId)}</span>
+                              <span className="muted small">
+                                {kcalOf(p.achieved)}
+                              </span>
+                            </div>
+                            {grams.length > 0 && (
+                              <div className="portion-grams">
+                                {grams.map((g, i) => (
+                                  <span key={g.name}>
+                                    {i > 0 && (
+                                      <span className="dot-sep">·</span>
+                                    )}
+                                    <b>{g.grams} {g.unit}</b> {g.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                     {s.appliedOmissions.length > 0 && (
                       <div className="omissions">
