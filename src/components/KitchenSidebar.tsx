@@ -140,16 +140,14 @@ export function KitchenSidebar({ onNavigate }: { onNavigate?: () => void }) {
                 (isThisWeek ? " sb-thisweek" : "") +
                 (!onGrocery && activeWeek === w.iso ? " active" : "")}
             >
-              {isThisWeek && (
-                // Calendar-style "today" glyph: the Friday's day of month.
-                <span className="cal-glyph" aria-hidden="true">
-                  {parseInt(w.iso.slice(8), 10)}
-                </span>
-              )}
               <span className="sb-truncate">{weekLabel(w.iso)}</span>
-              {plannedWeeks.has(w.iso) && (
-                <span className="sb-dot" title="Has a plan" />
-              )}
+              {isThisWeek
+                // Today marker (the ring stands in for the planned-dot here to
+                // avoid two adjacent circles — today almost always has a plan).
+                ? <span className="today-ring" aria-hidden="true" />
+                : plannedWeeks.has(w.iso) && (
+                  <span className="sb-dot" title="Has a plan" />
+                )}
               <span className="sb-rel">{w.rel}</span>
             </NavLink>
           );
