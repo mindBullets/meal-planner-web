@@ -159,6 +159,27 @@ export interface IngredientPreference {
   ingredient_id: string | null; // catalog link
 }
 
+/** Every member's preferences in one query, keyed by member id — powers the
+ *  household list's allergy/aversion affordances. (RLS scopes rows via the
+ *  member's kitchen; the inner join filters to this kitchen.) */
+export async function listKitchenPreferences(
+  kitchenId: string,
+): Promise<Map<string, IngredientPreference[]>> {
+  const { data, error } = await supabase
+    .from("ingredient_preference")
+    .select("*, member!inner(kitchen_id)")
+    .eq("member.kitchen_id", kitchenId)
+    .order("ingredient");
+  if (error) throw error;
+  const byMember = new Map<string, IngredientPreference[]>();
+  for (const row of (data ?? []) as IngredientPreference[]) {
+    const arr = byMember.get(row.member_id) ?? [];
+    arr.push(row);
+    byMember.set(row.member_id, arr);
+  }
+  return byMember;
+}
+
 export async function listPreferences(
   memberId: string,
 ): Promise<IngredientPreference[]> {

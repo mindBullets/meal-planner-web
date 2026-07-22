@@ -1166,16 +1166,78 @@ details.basis[open] summary {
   background: var(--brand);
 }
 
-.member-edit {
+/* household: expandable member cards */
+.member-head {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
+  align-items: stretch;
+  gap: 2px;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
 }
 
-.member-edit:last-child {
-  border-bottom: none;
+.member-head:hover {
+  background: none;
+}
+
+.member-title {
+  font-size: var(--text-title);
+  font-weight: 700;
+  letter-spacing: var(--track-title);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.member-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pref-summary {
+  display: inline-flex;
+  gap: 10px;
+}
+
+.pref-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.pref-count .pref-dot {
+  margin-left: 0;
+}
+
+.member-expand {
+  border-top: 1px solid var(--hairline);
+  margin-top: 8px;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: expand-in 0.16s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .member-expand {
+    animation: none;
+  }
+}
+
+.member-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .ingredient-row .amt {
