@@ -127,23 +127,33 @@ export function KitchenSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       <nav className="sb-nav" onClick={onNavigate}>
         <div className="sb-sec">Plan</div>
-        {weeks.map((w) => (
-          <NavLink
-            key={w.iso}
-            to={weekHref(w.iso)}
-            // Function form so react-router's pathname-only match doesn't mark
-            // every /plan link active — our activeWeek tracks the ?week= query.
-            className={() =>
-              "sb-item" +
-              (!onGrocery && activeWeek === w.iso ? " active" : "")}
-          >
-            <span className="sb-truncate">{weekLabel(w.iso)}</span>
-            {plannedWeeks.has(w.iso) && (
-              <span className="sb-dot" title="Has a plan" />
-            )}
-            <span className="sb-rel">{w.rel}</span>
-          </NavLink>
-        ))}
+        {weeks.map((w) => {
+          const isThisWeek = w.iso === currentWeek;
+          return (
+            <NavLink
+              key={w.iso}
+              to={weekHref(w.iso)}
+              // Function form so react-router's pathname-only match doesn't mark
+              // every /plan link active — our activeWeek tracks the ?week= query.
+              className={() =>
+                "sb-item" +
+                (isThisWeek ? " sb-thisweek" : "") +
+                (!onGrocery && activeWeek === w.iso ? " active" : "")}
+            >
+              {isThisWeek && (
+                // Calendar-style "today" glyph: the Friday's day of month.
+                <span className="cal-glyph" aria-hidden="true">
+                  {parseInt(w.iso.slice(8), 10)}
+                </span>
+              )}
+              <span className="sb-truncate">{weekLabel(w.iso)}</span>
+              {plannedWeeks.has(w.iso) && (
+                <span className="sb-dot" title="Has a plan" />
+              )}
+              <span className="sb-rel">{w.rel}</span>
+            </NavLink>
+          );
+        })}
         <NavLink
           to={weekHref(currentWeek, true)}
           className={() => "sb-item accent" + (onGrocery ? " active" : "")}

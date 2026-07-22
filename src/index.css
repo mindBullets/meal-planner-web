@@ -362,6 +362,35 @@ button.link:hover {
   flex-shrink: 0;
 }
 
+/* calendar-style "today" glyph marking the current week */
+.cal-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  border: 1px solid var(--brand);
+  border-top: 5px solid var(--brand);
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-item.sb-thisweek {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sb-item.sb-thisweek .sb-rel {
+  color: var(--brand);
+  font-weight: 700;
+}
+
 .sb-account {
   display: flex;
   align-items: center;
