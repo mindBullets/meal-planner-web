@@ -381,9 +381,22 @@ button.link:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* Today keeps a quiet tint even when another week is selected, so the row
+   stays anchored and box metrics never change between states. */
 .sb-item.sb-thisweek {
   color: var(--text);
   font-weight: 600;
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 25%, transparent);
+}
+
+.sb-item.sb-thisweek:hover {
+  background: color-mix(in srgb, var(--brand) 13%, transparent);
+}
+
+.sb-item.sb-thisweek.active {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--brand);
 }
 
 .sb-item.sb-thisweek .sb-rel {
