@@ -198,7 +198,7 @@ export function KitchenSidebar({ onNavigate }: { onNavigate?: () => void }) {
             >
               <span className="sb-truncate">{m.name}</span>
               <span className="sb-rel sb-macros">
-                {t ? `${t.kcal.toLocaleString()} kcal` : m.role}
+                {t ? `${t.proteinG}P / ${t.carbG}C / ${t.fatG}F` : m.role}
               </span>
             </NavLink>
           );
