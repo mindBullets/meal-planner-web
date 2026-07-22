@@ -46,12 +46,14 @@ function MacroField({
   label,
   value,
   onChange,
+  onCommit,
   rec,
   disabled,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  onCommit: () => void;
   rec: number | null;
   disabled: boolean;
 }) {
@@ -66,6 +68,7 @@ function MacroField({
         value={value}
         aria-label={`${label} grams`}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onCommit}
       />
       <span className="macro-l">{label}</span>
       {rec != null && (
@@ -73,7 +76,10 @@ function MacroField({
           type="button"
           className="rec-line"
           disabled={disabled || !recActive}
-          onClick={() => onChange(String(rec))}
+          onClick={() => {
+            onChange(String(rec));
+            onCommit();
+          }}
           title="Use the recommended value"
         >
           {recActive ? `rec ${rec} · use` : "matches rec"}
@@ -84,16 +90,31 @@ function MacroField({
 }
 
 /** The macro-first target editor, embeddable anywhere a Member is on hand
- *  (household expansion, the standalone macros route). */
+ *  (household expansion, the standalone macros route). AUTOSAVES: any change
+ *  (blur, chip click, rec apply) persists ~600 ms later — no save button. */
 export function MacroTargetsEditor({
   member,
   onSaved,
 }: {
   member: Member;
-  onSaved: () => void;
+  onSaved?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saving = false;
+
+  // Latest-value mirrors: the autosave timeout must read the values as of when
+  // it FIRES, not the render that queued it (a chip click queues before React
+  // commits the new state).
+  const proteinRef = useRef("");
+  const carbRef = useRef("");
+  const fatRef = useRef("");
+  const phaseRef = useRef<PhaseType>("maintain");
+  const aggRef = useRef(2);
+  const weightRef = useRef("");
+  const unitRef = useRef<WeightUnit>("kg");
+  const activityRef = useRef<ActivityLevel>("moderate");
 
   // The three inputs — calories are derived, never entered.
   const [protein, setProtein] = useState("");
@@ -141,7 +162,10 @@ export function MacroTargetsEditor({
       setBasisKcal(String(m.maintenance_kcal));
       kcalEdited.current = true;
     }
-  }, [member]);
+    // Re-init only for a DIFFERENT member — parent refreshes must not clobber
+    // in-progress edits (autosave round-trips update the member object).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [member.id]);
 
   // Basis maintenance suggestion from weight + activity (unless user-typed).
   useEffect(() => {
@@ -194,42 +218,63 @@ export function MacroTargetsEditor({
   const kcal = kcalOf(grams);
   const recKcal = rec ? kcalOf(rec) : null;
 
+  proteinRef.current = protein;
+  carbRef.current = carb;
+  fatRef.current = fat;
+  phaseRef.current = phase;
+  aggRef.current = aggressiveness;
+  weightRef.current = weight;
+  unitRef.current = weightUnit;
+  activityRef.current = activity;
+
   function useAll() {
     if (!rec) return;
     setProtein(String(rec.proteinG));
     setCarb(String(rec.carbG));
     setFat(String(rec.fatG));
+    queueSave();
   }
 
-  async function save() {
-    if (!member) return;
+  // Autosave: coalesce rapid changes, skip invalid states quietly (the inline
+  // validity hint explains why nothing saved). One tiny single-row PATCH per
+  // settle — no meaningful cost.
+  function queueSave() {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(doSave, 600);
+  }
+
+  async function doSave() {
+    const g = {
+      proteinG: posInt(proteinRef.current),
+      carbG: nonNegInt(carbRef.current),
+      fatG: nonNegInt(fatRef.current),
+    };
+    const total = kcalOf(g);
+    if (g.proteinG <= 0 || total < 800) return; // hint shown inline
+    setStatus("saving");
     setError(null);
-    if (grams.proteinG <= 0) {
-      return setError("Enter a protein target in grams.");
-    }
-    if (kcal < 800) {
-      return setError(
-        "That adds up to a very low calorie target — check the numbers.",
-      );
-    }
-    setSaving(true);
     try {
-      const w = parseFloat(weight);
+      const w = parseFloat(weightRef.current);
       await updateMember(member.id, {
         plan_mode: "structured",
-        ...toStoredColumns(grams, phase, aggressiveness),
-        phase,
-        aggressiveness: phase === "maintain" ? 2 : aggressiveness,
-        ...(w > 0 ? { bodyweight_g: toGrams(w, weightUnit) } : {}),
-        activity_level: activity,
+        ...toStoredColumns(g, phaseRef.current, aggRef.current),
+        phase: phaseRef.current,
+        aggressiveness: phaseRef.current === "maintain" ? 2 : aggRef.current,
+        ...(w > 0 ? { bodyweight_g: toGrams(w, unitRef.current) } : {}),
+        activity_level: activityRef.current,
       });
-      onSaved();
+      setStatus("saved");
+      setTimeout(() => setStatus((s) => (s === "saved" ? "idle" : s)), 1800);
+      onSaved?.();
     } catch (e) {
+      setStatus("idle");
       setError((e as Error)?.message ?? String(e));
-    } finally {
-      setSaving(false);
     }
   }
+
+  useEffect(() => () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+  }, []);
 
   return (
     <div className="stack">
@@ -243,7 +288,10 @@ export function MacroTargetsEditor({
               key={p.value}
               type="button"
               className={"chip" + (phase === p.value ? " active" : "")}
-              onClick={() => setPhase(p.value)}
+              onClick={() => {
+                setPhase(p.value);
+                queueSave();
+              }}
             >
               {p.label}
             </button>
@@ -256,7 +304,10 @@ export function MacroTargetsEditor({
                   key={i.value}
                   type="button"
                   className={"chip" + (aggressiveness === i.value ? " active" : "")}
-                  onClick={() => setAggressiveness(i.value)}
+                  onClick={() => {
+                    setAggressiveness(i.value);
+                    queueSave();
+                  }}
                 >
                   {i.label}
                 </button>
@@ -280,6 +331,7 @@ export function MacroTargetsEditor({
             label="protein g"
             value={protein}
             onChange={setProtein}
+            onCommit={queueSave}
             rec={rec?.proteinG ?? null}
             disabled={saving}
           />
@@ -287,6 +339,7 @@ export function MacroTargetsEditor({
             label="carbs g"
             value={carb}
             onChange={setCarb}
+            onCommit={queueSave}
             rec={rec?.carbG ?? null}
             disabled={saving}
           />
@@ -294,6 +347,7 @@ export function MacroTargetsEditor({
             label="fat g"
             value={fat}
             onChange={setFat}
+            onCommit={queueSave}
             rec={rec?.fatG ?? null}
             disabled={saving}
           />
@@ -315,10 +369,22 @@ export function MacroTargetsEditor({
                 Add bodyweight below to get recommendations.
               </span>
             )}
+          <span className="spacer" />
+          <span className="save-status" aria-live="polite">
+            {status === "saving" ? "Saving…" : status === "saved" ? "Saved ✓" : ""}
+          </span>
         </div>
         <p className="muted small">
           Calories are computed from the macros (4·P + 4·C + 9·F). Switching
           phase never overwrites your numbers — it refreshes the "rec" hints.
+          Changes save automatically.
+          {grams.proteinG <= 0 || kcal < 800
+            ? (
+              <span className="warn-text">
+                {" "}Not saved yet — needs protein and at least ~800 kcal.
+              </span>
+            )
+            : null}
         </p>
       </section>
 
@@ -341,13 +407,17 @@ export function MacroTargetsEditor({
               step="0.1"
               value={weight}
               onChange={(e) => setWeight(e.target.value)}
+              onBlur={queueSave}
             />
           </label>
           <label>
             Unit
             <select
               value={weightUnit}
-              onChange={(e) => setWeightUnit(e.target.value as WeightUnit)}
+              onChange={(e) => {
+                setWeightUnit(e.target.value as WeightUnit);
+                queueSave();
+              }}
             >
               <option value="kg">kg</option>
               <option value="lb">lb</option>
@@ -358,7 +428,10 @@ export function MacroTargetsEditor({
           Activity level
           <select
             value={activity}
-            onChange={(e) => setActivity(e.target.value as ActivityLevel)}
+            onChange={(e) => {
+              setActivity(e.target.value as ActivityLevel);
+              queueSave();
+            }}
           >
             {ACTIVITY_LEVELS.map((a) => (
               <option key={a} value={a}>{ACTIVITY_LABEL[a]}</option>
@@ -384,9 +457,6 @@ export function MacroTargetsEditor({
         </p>
       </details>
 
-      <button className="btn" onClick={save} disabled={saving}>
-        {saving ? "Saving…" : "Save targets"}
-      </button>
     </div>
   );
 }

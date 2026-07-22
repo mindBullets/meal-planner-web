@@ -1,8 +1,9 @@
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import { redeemInvite } from "../lib/functions";
+import { PENDING_JOIN_CODE_KEY } from "./JoinLink";
 
 interface Candidate {
   memberId: string;
@@ -14,7 +15,11 @@ export function JoinKitchenPage() {
   const { refresh, setActiveKitchen } = useKitchen();
   const navigate = useNavigate();
 
-  const [code, setCode] = useState("");
+  const [params] = useSearchParams();
+  const [code, setCode] = useState(
+    (params.get("code") ?? localStorage.getItem(PENDING_JOIN_CODE_KEY) ?? "")
+      .trim().toUpperCase(),
+  );
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +45,7 @@ export function JoinKitchenPage() {
       return;
     }
     // Joined (fresh, claimed, or already a member) → refresh + switch in.
+    localStorage.removeItem(PENDING_JOIN_CODE_KEY);
     await refresh();
     if (data?.kitchenId) setActiveKitchen(data.kitchenId);
     navigate("/plan", { replace: true });

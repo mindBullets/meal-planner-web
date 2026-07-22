@@ -9,6 +9,9 @@ import { RequireAuth, RequireKitchen, Splash } from "./routes/guards";
 const Onboarding = lazy(() =>
   import("./routes/Onboarding").then((m) => ({ default: m.Onboarding }))
 );
+const JoinLinkPage = lazy(() =>
+  import("./routes/JoinLink").then((m) => ({ default: m.JoinLinkPage }))
+);
 const PlanPage = lazy(() =>
   import("./routes/Plan").then((m) => ({ default: m.PlanPage }))
 );
@@ -42,9 +45,6 @@ const InvitePage = lazy(() =>
 const JoinKitchenPage = lazy(() =>
   import("./routes/JoinKitchen").then((m) => ({ default: m.JoinKitchenPage }))
 );
-const MembersPage = lazy(() =>
-  import("./routes/Members").then((m) => ({ default: m.MembersPage }))
-);
 const MemberPreferencesPage = lazy(() =>
   import("./routes/MemberPreferences").then((m) => ({
     default: m.MemberPreferencesPage,
@@ -63,6 +63,8 @@ export function App() {
       <Suspense fallback={<Splash />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          {/* Public invite-link landing — stores the code, then routes by auth state. */}
+          <Route path="/join" element={<JoinLinkPage />} />
 
           {/* Signed in, kitchen not required. */}
           <Route element={<RequireAuth />}>
@@ -83,7 +85,10 @@ export function App() {
               <Route path="/recipes/:recipeId" element={<RecipeDetailPage />} />
             <Route path="/recipes/:recipeId/edit" element={<AddRecipePage />} />
               <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/settings/members" element={<MembersPage />} />
+              <Route
+                path="/settings/members"
+                element={<Navigate to="/settings" replace />}
+              />
               <Route
                 path="/settings/members/:memberId"
                 element={<MemberPreferencesPage />}

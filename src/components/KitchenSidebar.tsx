@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { useKitchen } from "../lib/KitchenContext";
-import { listRecipes, listWeekPlans } from "../lib/data";
+import { listMembers, listRecipes, listWeekPlans } from "../lib/data";
+import { deriveTargets } from "../lib/macroMath";
 import { addDaysISO, comingFridayUTC, weekLabel } from "../lib/week";
-import type { Recipe } from "../lib/types";
+import type { Member, Recipe } from "../lib/types";
 
 const NEARBY = [-2, -1, 0, 1]; // weeks relative to the current one
 const REL: Record<number, string> = {
@@ -49,25 +50,30 @@ export function KitchenSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [plannedWeeks, setPlannedWeeks] = useState<Set<string>>(new Set());
 
+  // Refetch when entering the household screen so edits show up immediately.
+  const onHousehold = location.pathname === "/settings";
   useEffect(() => {
     if (!activeKitchenId) return;
     let cancelled = false;
     Promise.all([
       listRecipes(activeKitchenId),
       listWeekPlans(activeKitchenId, 30),
+      listMembers(activeKitchenId),
     ])
-      .then(([rs, weeks]) => {
+      .then(([rs, weeks, ms]) => {
         if (cancelled) return;
         setRecipes(rs);
         setPlannedWeeks(new Set(weeks.map((w) => w.week_of)));
+        setMembers(ms);
       })
       .catch(() => {/* sidebar is best-effort — never block the app */});
     return () => {
       cancelled = true;
     };
-  }, [activeKitchenId]);
+  }, [activeKitchenId, onHousehold]);
 
   const currentWeek = comingFridayUTC();
   const weeks = NEARBY.map((i) => ({
@@ -176,12 +182,38 @@ export function KitchenSidebar({ onNavigate }: { onNavigate?: () => void }) {
           All recipes →
         </NavLink>
 
-        <div className="sb-sec">&nbsp;</div>
+        <div className="sb-sec">Household</div>
+        {members.map((m) => {
+          const t = deriveTargets(m);
+          return (
+            <NavLink
+              key={m.id}
+              to={`/settings?member=${m.id}`}
+              className={() =>
+                "sb-item" +
+                (location.pathname === "/settings" &&
+                    new URLSearchParams(location.search).get("member") === m.id
+                  ? " active"
+                  : "")}
+            >
+              <span className="sb-truncate">{m.name}</span>
+              <span className="sb-rel sb-macros">
+                {t ? `${t.kcal.toLocaleString()} kcal` : m.role}
+              </span>
+            </NavLink>
+          );
+        })}
         <NavLink
           to="/settings"
-          className={({ isActive }) => "sb-item" + (isActive ? " active" : "")}
+          end
+          className={() =>
+            "sb-item sb-all" +
+            (location.pathname === "/settings" &&
+                !new URLSearchParams(location.search).get("member")
+              ? " active"
+              : "")}
         >
-          <span>Settings</span>
+          Manage household →
         </NavLink>
       </nav>
 

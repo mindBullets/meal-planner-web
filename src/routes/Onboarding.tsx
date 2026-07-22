@@ -1,9 +1,16 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { useKitchen } from "../lib/KitchenContext";
-import { createKitchen, suggestMaintenance } from "../lib/functions";
+import { createKitchen, redeemInvite, suggestMaintenance } from "../lib/functions";
+import { PENDING_JOIN_CODE_KEY } from "./JoinLink";
 import { ACTIVITY_LABEL, ACTIVITY_LEVELS, type ActivityLevel } from "../lib/types";
+
+interface Candidate {
+  memberId: string;
+  name: string;
+  role: string;
+}
 
 type WeightUnit = "kg" | "lb";
 const KG_TO_G = 1000;
@@ -15,8 +22,19 @@ function toGrams(weight: number, unit: WeightUnit): number {
 
 export function Onboarding() {
   const { signOut } = useAuth();
-  const { memberships, loading, refresh } = useKitchen();
+  const { memberships, loading, refresh, setActiveKitchen } = useKitchen();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+
+  // A shared invite link pre-selects the Join tab with the code filled in.
+  const initialCode = (params.get("code") ??
+    localStorage.getItem(PENDING_JOIN_CODE_KEY) ?? "").trim().toUpperCase();
+  const [mode, setMode] = useState<"create" | "join">(
+    initialCode ? "join" : "create",
+  );
+  const [code, setCode] = useState(initialCode);
+  const [joinName, setJoinName] = useState("");
+  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
 
   const [kitchenName, setKitchenName] = useState("");
   const [ownerName, setOwnerName] = useState("");
@@ -46,6 +64,40 @@ export function Onboarding() {
     return <Navigate to="/plan" replace />;
   }
 
+  async function redeem(opts?: { createNew?: boolean; claimMemberId?: string }) {
+    setError(null);
+    setBusy(true);
+    const { data, error } = await redeemInvite({
+      code: code.trim().toUpperCase(),
+      name: joinName.trim(),
+      ...opts,
+    });
+    if (error) {
+      setError(error.messages.join(" ") || "Couldn't redeem that code.");
+      setBusy(false);
+      return;
+    }
+    if (data?.needsClaim) {
+      // Case F: this kitchen already has a profile that may be them.
+      setCandidates(data.candidates ?? []);
+      setBusy(false);
+      return;
+    }
+    localStorage.removeItem(PENDING_JOIN_CODE_KEY);
+    await refresh();
+    if (data?.kitchenId) setActiveKitchen(data.kitchenId);
+    navigate("/plan", { replace: true });
+  }
+
+  function submitJoin(e: FormEvent) {
+    e.preventDefault();
+    if (!code.trim() || !joinName.trim()) {
+      setError("Enter the invite code and your name.");
+      return;
+    }
+    redeem();
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -73,6 +125,107 @@ export function Onboarding() {
     navigate("/plan", { replace: true });
   }
 
+  if (candidates) {
+    return (
+      <div className="center">
+        <div className="card wide">
+          <h1>Is this you?</h1>
+          <p className="muted">
+            This kitchen already has a profile that might be you. Claim it to
+            keep its targets and preferences, or join as someone new.
+          </p>
+          {error && <div className="error">{error}</div>}
+          <ul className="list">
+            {candidates.map((c) => (
+              <li key={c.memberId} className="list-row">
+                <span className="grow">
+                  {c.name}
+                  <span className="muted small">{" · "}{c.role}</span>
+                </span>
+                <button
+                  className="btn tiny"
+                  disabled={busy}
+                  onClick={() => redeem({ claimMemberId: c.memberId })}
+                >
+                  I'm {c.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            className="btn secondary"
+            disabled={busy}
+            onClick={() => redeem({ createNew: true })}
+          >
+            I'm new — add me
+          </button>
+          <button
+            type="button"
+            className="link"
+            onClick={() => setCandidates(null)}
+          >
+            Back
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (mode === "join") {
+    return (
+      <div className="center">
+        <form className="card wide" onSubmit={submitJoin}>
+          <h1>Join a kitchen</h1>
+          <p className="muted">
+            Enter the invite code someone shared with you.
+          </p>
+          <div className="segmented" style={{ alignSelf: "flex-start" }}>
+            <button
+              type="button"
+              className="seg"
+              onClick={() => {
+                setMode("create");
+                setError(null);
+              }}
+            >
+              Create a kitchen
+            </button>
+            <button type="button" className="seg active">
+              Join with a code
+            </button>
+          </div>
+          <label>
+            Invite code
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="ABCD2345"
+              autoCapitalize="characters"
+              required
+            />
+          </label>
+          <label>
+            Your name
+            <input
+              value={joinName}
+              onChange={(e) => setJoinName(e.target.value)}
+              placeholder="Alex"
+              maxLength={80}
+              required
+            />
+          </label>
+          {error && <div className="error">{error}</div>}
+          <button type="submit" disabled={busy}>
+            {busy ? "Joining…" : "Join kitchen"}
+          </button>
+          <button type="button" className="link" onClick={signOut}>
+            Sign out
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="center">
       <form className="card wide" onSubmit={submit}>
@@ -80,6 +233,21 @@ export function Onboarding() {
         <p className="muted">
           Create your household. You can add other people afterward in Settings.
         </p>
+        <div className="segmented" style={{ alignSelf: "flex-start" }}>
+          <button type="button" className="seg active">
+            Create a kitchen
+          </button>
+          <button
+            type="button"
+            className="seg"
+            onClick={() => {
+              setMode("join");
+              setError(null);
+            }}
+          >
+            Join with a code
+          </button>
+        </div>
 
         <label>
           Kitchen name

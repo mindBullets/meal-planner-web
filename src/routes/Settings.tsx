@@ -1,11 +1,21 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
-import { listMembers, updateKitchenName, updateMember } from "../lib/data";
-import type { Member, UnitPref } from "../lib/types";
+import { MemberCard } from "../components/MemberCard";
+import {
+  createManagedMember,
+  type IngredientPreference,
+  listKitchenPreferences,
+  listMembers,
+  updateKitchenName,
+  updateMember,
+} from "../lib/data";
+import type { Member, MemberRole, UnitPref } from "../lib/types";
 
+/** Household — the settings surface: members (expand-in-place cards), add
+ *  someone, invites, kitchen, units, account. */
 export function SettingsPage() {
   const { user, signOut } = useAuth();
   const {
@@ -14,35 +24,105 @@ export function SettingsPage() {
     activeMemberId,
     memberships,
     setActiveKitchen,
-    refresh,
+    refresh: refreshKitchen,
   } = useKitchen();
-
   const toast = useToast();
+  const [params, setParams] = useSearchParams();
+
   const [members, setMembers] = useState<Member[]>([]);
+  const [prefsByMember, setPrefsByMember] = useState<
+    Map<string, IngredientPreference[]>
+  >(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(
+    params.get("member"),
+  );
+  const scrolled = useRef(false);
+
+  const [newName, setNewName] = useState("");
+  const [newRole, setNewRole] = useState<MemberRole>("child");
+  const [adding, setAdding] = useState(false);
 
   const [kitchenName, setKitchenName] = useState("");
   const [savingName, setSavingName] = useState(false);
   const [unit, setUnit] = useState<UnitPref>("metric");
 
-  useEffect(() => {
+  const refresh = useCallback(async () => {
     if (!activeKitchenId) return;
-    setLoading(true);
-    setError(null);
-    listMembers(activeKitchenId)
-      .then((ms) => {
-        setMembers(ms);
-        const me = ms.find((m) => m.id === activeMemberId);
-        if (me) setUnit(me.unit_pref);
-      })
-      .catch((e) => setError(e?.message ?? String(e)))
-      .finally(() => setLoading(false));
+    try {
+      const [ms, prefs] = await Promise.all([
+        listMembers(activeKitchenId),
+        listKitchenPreferences(activeKitchenId),
+      ]);
+      setMembers(ms);
+      setPrefsByMember(prefs);
+      const me = ms.find((m) => m.id === activeMemberId);
+      if (me) setUnit(me.unit_pref);
+    } catch (e) {
+      setError((e as Error)?.message ?? String(e));
+    } finally {
+      setLoading(false);
+    }
   }, [activeKitchenId, activeMemberId]);
+
+  useEffect(() => {
+    setLoading(true);
+    refresh();
+  }, [refresh]);
 
   useEffect(() => {
     setKitchenName(activeKitchenName ?? "");
   }, [activeKitchenName]);
+
+  // Deep link (?member=<id>, from the sidebar): scroll the expanded card in.
+  useEffect(() => {
+    if (!expanded || scrolled.current || loading) return;
+    scrolled.current = true;
+    document.getElementById(`member-${expanded}`)?.scrollIntoView({
+      block: "start",
+      behavior: "smooth",
+    });
+  }, [expanded, loading]);
+
+  // Sidebar clicks while already on /settings: follow the ?member= param.
+  useEffect(() => {
+    const fromUrl = params.get("member");
+    if (fromUrl && fromUrl !== expanded) setExpanded(fromUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  function toggle(id: string) {
+    setExpanded((cur) => {
+      const next = cur === id ? null : id;
+      setParams(next ? { member: next } : {}, { replace: true });
+      return next;
+    });
+  }
+
+  async function add() {
+    if (!activeKitchenId || !newName.trim()) {
+      setError("Enter a name for the new member.");
+      return;
+    }
+    setAdding(true);
+    setError(null);
+    try {
+      await createManagedMember(activeKitchenId, {
+        name: newName.trim(),
+        role: newRole,
+        eaterFactor: 1,
+      });
+      setNewName("");
+      setNewRole("child");
+      toast("Member added");
+      await refresh();
+    } catch (e) {
+      setError((e as Error)?.message ?? String(e));
+    } finally {
+      setAdding(false);
+    }
+  }
 
   async function saveKitchenName() {
     if (!activeKitchenId || !kitchenName.trim()) return;
@@ -50,7 +130,7 @@ export function SettingsPage() {
     setError(null);
     try {
       await updateKitchenName(activeKitchenId, kitchenName.trim());
-      await refresh(); // updates the header + switcher label
+      await refreshKitchen();
       toast("Kitchen renamed");
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
@@ -66,16 +146,74 @@ export function SettingsPage() {
     try {
       await updateMember(activeMemberId, { unit_pref: next });
     } catch (e) {
-      setUnit((u) => (u === next ? (next === "metric" ? "imperial" : "metric") : u));
+      setUnit((u) =>
+        u === next ? (next === "metric" ? "imperial" : "metric") : u
+      );
       setError((e as Error)?.message ?? String(e));
     }
   }
 
+  if (!activeKitchenId) return null;
+
   return (
     <div className="page">
-      <h1>Settings</h1>
+      <div className="page-head">
+        <h1>Household</h1>
+        <Link className="btn secondary" to="/settings/invite">
+          Invite someone
+        </Link>
+      </div>
 
       {error && <div className="error">{error}</div>}
+
+      {loading ? <p className="muted">Loading…</p> : (
+        <div className="slots">
+          {members.map((m) => (
+            <div key={m.id} id={`member-${m.id}`}>
+              <MemberCard
+                member={m}
+                prefs={prefsByMember.get(m.id) ?? []}
+                kitchenId={activeKitchenId}
+                expanded={expanded === m.id}
+                canRemove={!m.is_owner && m.id !== activeMemberId}
+                onToggle={() => toggle(m.id)}
+                onChanged={refresh}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <section className="panel">
+        <h2>Add someone</h2>
+        <p className="muted small">
+          Add a household member without their own login (a child, or someone you
+          plan for). They can claim their own login later with an invite.
+        </p>
+        <div className="row">
+          <label className="grow">
+            Name
+            <input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Sam"
+            />
+          </label>
+          <label>
+            Role
+            <select
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as MemberRole)}
+            >
+              <option value="child">Child</option>
+              <option value="adult">Adult</option>
+            </select>
+          </label>
+          <button className="btn" onClick={add} disabled={adding}>
+            {adding ? "Adding…" : "Add member"}
+          </button>
+        </div>
+      </section>
 
       <section className="panel">
         <h2>Kitchen</h2>
@@ -94,26 +232,24 @@ export function SettingsPage() {
             </select>
           </label>
         )}
-        <label>
-          Kitchen name
-          <input
-            value={kitchenName}
-            onChange={(e) => setKitchenName(e.target.value)}
-            maxLength={80}
-          />
-        </label>
-        <button
-          className="btn"
-          onClick={saveKitchenName}
-          disabled={savingName || !kitchenName.trim() ||
-            kitchenName.trim() === activeKitchenName}
-        >
-          {savingName ? "Saving…" : "Rename kitchen"}
-        </button>
-      </section>
-
-      <section className="panel">
-        <h2>Preferences</h2>
+        <div className="row">
+          <label className="grow">
+            Kitchen name
+            <input
+              value={kitchenName}
+              onChange={(e) => setKitchenName(e.target.value)}
+              maxLength={80}
+            />
+          </label>
+          <button
+            className="btn secondary"
+            onClick={saveKitchenName}
+            disabled={savingName || !kitchenName.trim() ||
+              kitchenName.trim() === activeKitchenName}
+          >
+            {savingName ? "Saving…" : "Rename"}
+          </button>
+        </div>
         <label>
           Units
           <div className="segmented" style={{ alignSelf: "flex-start" }}>
@@ -129,39 +265,6 @@ export function SettingsPage() {
             ))}
           </div>
         </label>
-        <p className="muted small">
-          How grocery amounts and recipes are shown to you.
-        </p>
-      </section>
-
-      <section className="panel">
-        <h2>Household — {activeKitchenName}</h2>
-        {loading
-          ? <p className="muted">Loading…</p>
-          : (
-            <ul className="list">
-              {members.map((m) => (
-                <li key={m.id} className="list-row">
-                  <span>
-                    {m.name}
-                    {m.is_owner && <span className="badge">owner</span>}
-                  </span>
-                  <span className="muted small">{m.role} · {m.plan_mode}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <Link className="btn secondary" to="/settings/members">
-            Manage members
-          </Link>
-          <Link className="btn secondary" to="/settings/invite">
-            Invite someone
-          </Link>
-          <Link className="btn secondary" to="/settings/join">
-            Join a kitchen
-          </Link>
-        </div>
       </section>
 
       <section className="panel">

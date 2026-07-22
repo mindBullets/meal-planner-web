@@ -63,13 +63,32 @@ export function InvitePage() {
     }
   }
 
+  const joinLink = (code: string) => `${location.origin}/join?code=${code}`;
+
   async function copy(code: string) {
     try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(joinLink(code));
       setCopied(code);
       setTimeout(() => setCopied((c) => (c === code ? null : c)), 1600);
     } catch {
       setError("Couldn't copy to the clipboard.");
+    }
+  }
+
+  async function share(code: string) {
+    const url = joinLink(code);
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `Join ${activeKitchenName}`,
+          text: `Join our kitchen on Meal Planner`,
+          url,
+        });
+      } else {
+        await copy(code);
+      }
+    } catch {
+      /* user dismissed the share sheet */
     }
   }
 
@@ -85,8 +104,10 @@ export function InvitePage() {
       <section className="panel">
         <h2>Create an invite</h2>
         <p className="muted small">
-          Share the code with someone. They enter it under "Join a kitchen".
-          Codes work until they expire (7 days) and can be used more than once.
+          Share the join link — they create a login (or sign in) and land
+          straight in your kitchen, claiming their profile if you already added
+          them. Links work until they expire (7 days) and can be used more than
+          once.
         </p>
         <div className="row" style={{ alignItems: "flex-end" }}>
           <label className="grow">
@@ -121,9 +142,17 @@ export function InvitePage() {
                   <span className="muted small grow">
                     {i.role} · {daysLeft(i.expires_at)}
                   </span>
-                  <button className="btn tiny secondary" onClick={() => copy(i.code)}>
-                    {copied === i.code ? "Copied ✓" : "Copy"}
+                  <button className="btn tiny" onClick={() => copy(i.code)}>
+                    {copied === i.code ? "Link copied ✓" : "Copy link"}
                   </button>
+                  {"share" in navigator && (
+                    <button
+                      className="btn tiny secondary"
+                      onClick={() => share(i.code)}
+                    >
+                      Share…
+                    </button>
+                  )}
                   <button className="btn tiny secondary" onClick={() => revoke(i.id)}>
                     Revoke
                   </button>
