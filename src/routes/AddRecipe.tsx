@@ -3,14 +3,10 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { BackLink } from "../components/BackLink";
 import { useKitchen } from "../lib/KitchenContext";
 import { useToast } from "../lib/ToastContext";
-import {
-  getRecipeDetail,
-  insertRecipe,
-  type NewRecipeIngredient,
-  updateRecipe,
-} from "../lib/data";
+import { getRecipeDetail, insertRecipe, updateRecipe } from "../lib/data";
 import type { ImportDraft } from "../lib/functions";
 import { sourceInfo } from "../lib/source";
+import { buildIngredientRows, posNum, rowStatus } from "../lib/recipeRows";
 import {
   IngredientPicker,
   type IngredientValue,
@@ -20,7 +16,6 @@ import {
   COUNT_GROUP,
   IMPERIAL_GROUP,
   METRIC_GROUP,
-  toCanonical,
   unitLabel,
 } from "../lib/units";
 import {
@@ -64,11 +59,6 @@ function newRow(): IngRow {
   };
 }
 
-function posNum(s: string): number {
-  const n = parseFloat(s);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
 /** Build initial ingredient rows from an imported draft. Prefer the original
  *  display amount/unit; fall back to the canonical grams when unavailable. */
 function rowsFromDraft(draft: ImportDraft): IngRow[] {
@@ -100,7 +90,9 @@ function rowsFromDraft(draft: ImportDraft): IngRow[] {
   });
 }
 
-/** Build editable rows from an existing recipe's stored ingredients (matched). */
+/** Build editable rows from an existing recipe's stored ingredients. Rows with
+ *  a null ingredient_id (older URL/PDF imports) come back unmatched — flagged
+ *  orange in the form and preserved through the update. */
 function rowsFromRecipe(ings: RecipeIngredient[]): IngRow[] {
   if (ings.length === 0) return [newRow()];
   return ings.map((ing) => ({
@@ -198,9 +190,16 @@ export function AddRecipePage() {
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   }
 
-  const validRowCount = rows.filter(
-    (r) => r.pick.ingredientId && r.pick.name.trim() && posNum(r.amount) > 0,
-  ).length;
+  const statuses = rows.map((r) =>
+    rowStatus({
+      ingredientId: r.pick.ingredientId,
+      name: r.pick.name,
+      amount: r.amount,
+      unit: r.unit,
+    })
+  );
+  const matchedCount = statuses.filter((s) => s === "matched").length;
+  const unmatchedCount = statuses.filter((s) => s === "unmatched").length;
 
   async function save() {
     setError(null);
@@ -214,28 +213,16 @@ export function AddRecipePage() {
       );
     }
 
-    const validRows = rows.filter(
-      (r) => r.pick.ingredientId && r.pick.name.trim() && posNum(r.amount) > 0,
-    );
-    if (validRows.length === 0) {
-      return setError(
-        "Add at least one ingredient: search, pick it from the list, and set an amount.",
-      );
-    }
-
-    const ingredients: NewRecipeIngredient[] = validRows.map((r) => {
-      const amt = posNum(r.amount);
-      const c = toCanonical(amt, r.unit);
-      return {
-        ingredientId: r.pick.ingredientId,
-        name: r.pick.name.trim(),
-        qtyCanonical: c.qty,
-        unit: c.unit,
-        role: "structural",
-        displayAmount: amt,
-        displayUnit: r.unit,
-      };
-    });
+    // Filled rows are never silently dropped: unmatched ones save with a null
+    // catalog link, half-filled ones block with an error (see recipeRows.ts).
+    const built = buildIngredientRows(rows.map((r) => ({
+      ingredientId: r.pick.ingredientId,
+      name: r.pick.name,
+      amount: r.amount,
+      unit: r.unit,
+    })));
+    if (!built.ok) return setError(built.error);
+    const ingredients = built.ingredients;
     const steps = stepsText.split("\n").map((s) => s.trim()).filter(Boolean);
     const k = parseInt(kcal, 10);
     const macros: Macros | null = k > 0
@@ -387,6 +374,16 @@ export function AddRecipePage() {
           Search the catalog and pick a match (✓) so groceries and allergies work.
           Amounts convert to grams/millilitres automatically.
         </p>
+        {unmatchedCount > 0 && (
+          <div className="notice warn">
+            {unmatchedCount === 1
+              ? "1 ingredient isn't"
+              : `${unmatchedCount} ingredients aren't`} matched to the catalog
+            (orange). Unmatched rows are kept when you save, but they don&apos;t
+            count toward groceries or allergy checks — search and pick a match
+            (✓) to fix.
+          </div>
+        )}
         {rows.map((r) => (
           <div key={r.key} className="ingredient-entry">
             <div className="ingredient-row">
@@ -518,8 +515,10 @@ export function AddRecipePage() {
 
       <div className="row" style={{ justifyContent: "space-between" }}>
         <span className="muted small">
-          {validRowCount} ingredient{validRowCount === 1 ? "" : "s"} matched ·{" "}
-          {slots.size} slot{slots.size === 1 ? "" : "s"}
+          {matchedCount} ingredient{matchedCount === 1 ? "" : "s"} matched
+          {unmatchedCount > 0 && (
+            <> · <span className="warn-text">{unmatchedCount} unmatched</span></>
+          )} · {slots.size} slot{slots.size === 1 ? "" : "s"}
         </span>
         <button className="btn" onClick={save} disabled={busy}>
           {busy

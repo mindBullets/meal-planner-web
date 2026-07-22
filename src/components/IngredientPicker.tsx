@@ -8,8 +8,9 @@ export interface IngredientValue {
 }
 
 /** Catalog search + pick (+ create kitchen-local). Substring match on `name`
- *  (matches iOS: not normalized, not aliases). A row only counts once an
- *  ingredientId is set — free text alone is dropped on save. */
+ *  (matches iOS: not normalized, not aliases). Rows without an ingredientId
+ *  are flagged orange; they still save (with a null catalog link) but don't
+ *  count toward groceries or allergy checks — see lib/recipeRows.ts. */
 export function IngredientPicker({
   value,
   onChange,
