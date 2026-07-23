@@ -22,7 +22,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | B4 | Error monitoring (Sentry client on ErrorBoundary + FnError) | ✅ shipped (`83f4a05`) — needs DSN in Vercel env to activate |
 | B5 | First-run guidance + weekly-rotation framing | ✅ shipped (`63a7b5a`) — ALL BLOCKERS DONE |
 | M1 | Transactional recipe-save RPC — apply + wire (GATED: db push) | 🟡 committed-for-review — branch `m1-recipe-rpc-wiring` (needs you: apply migration, then merge) |
-| M2 | Tests below pure-lib layer (data.ts, routes, contexts, functions.ts) | ⬜ todo |
+| M2 | Tests below pure-lib layer (data.ts, routes, contexts, functions.ts) | ✅ shipped (`9629272`) — spine+functions done; routes/contexts still open (need RTL) |
 | M3 | iOS Safari input-zoom (base/form font ≥16px) | ⬜ todo |
 | M4 | Mobile nav drawer: `inert`/focus-mgmt + modal focus traps + Escape | ⬜ todo |
 | M5 | Import breadth honesty (PDF-scope msg + allowlist gaps) | ⬜ todo |
@@ -36,6 +36,7 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **B3** recipe intake labels/plausibility/Verify → `git revert 3382d41`
 - **B4** error monitoring (Sentry, opt-in) → `git revert 83f4a05` (also removes @sentry/react dep)
 - **B5** first-run guide + rotation framing → `git revert 63a7b5a`
+- **M2** save/edit-spine + functions tests → `git revert 9629272` (test-only)
 
 ## 🟡 GATED — needs you: apply the transactional recipe-save RPC (M1)
 The client wiring is ready on branch **`m1-recipe-rpc-wiring`** (pushed), but it
@@ -100,6 +101,22 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
   "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### Tick 7 — 2026-07-23 — M2 ✅ shipped (`9629272`) — partial (spine + functions)
+First tests below the pure-lib layer. Scoped to the **riskiest** untested code
+(§8): the recipe save/edit spine (`data.ts`) + `callFn` (`functions.ts`). Built a
+chainable PostgREST-builder mock (thenable, records call order + args) + a
+functions.invoke/monitoring mock. 10 new tests (88→98) locking: insertRecipe
+compensating-delete + order + payload; updateRecipe op-order (steps→ingredients→
+scalars-last), **snapshot-content** rollback, no-scalar-flip on child failure;
+callFn 4xx-not-reported / 5xx+network-reported / non-JSON fallback. **Empirically
+mutation-verified** (broke each mitigation → matching test failed; restored clean).
+**Adversarial review (9 agents) caught 4 real false-confidence gaps** — the
+rollback tests only counted inserts (a rollback restoring the WRONG rows passed),
+the scalar-update payload was unchecked (dropping `servings` passed), insertRecipe
+child-inserts unverified. All folded in + re-mutation-verified. Test-only, no
+runtime change. **Still open (own follow-up):** 18 routes + 4 contexts need React
+Testing Library (`@testing-library/react` + jsdom) — a separate infra lift, not done.
 
 ### Tick 6 — 2026-07-23 — M1 🟡 committed-for-review (branch `m1-recipe-rpc-wiring`)
 Wired `insertRecipe` to the transactional `create_recipe_with_children` RPC,
