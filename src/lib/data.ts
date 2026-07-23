@@ -589,16 +589,29 @@ export async function updateRecipe(
 
 // ---- ingredient catalog ----
 
-/** Substring search on `name` (matches iOS: NOT normalized, NOT aliases). */
+/** Catalog search: substring on `name` and `normalized`, plus an exact match
+ *  against `aliases` so curated regional synonyms surface (e.g. "capsicum"
+ *  finds "Bell pepper", "courgette" finds "Zucchini"). The iOS app searches
+ *  `name` only; the web surfaces more. */
 export async function searchIngredients(
   query: string,
 ): Promise<IngredientCatalog[]> {
   const q = query.trim();
   if (!q) return [];
+  // Sanitize for PostgREST's or()/array-literal grammar: commas, parens,
+  // braces, quotes, backslash and the ilike wildcards (* and %) would break or
+  // inject into the filter string. Ingredient searches never need them.
+  const safe = q.replace(/[,()"'{}\\*%]/g, " ").replace(/\s+/g, " ").trim();
+  if (!safe) return [];
   const { data, error } = await supabase
     .from("ingredient")
     .select("id, name, normalized, kitchen_id, aliases, category, created_at")
-    .ilike("name", `%${q}%`)
+    // In or()-string form the ilike wildcard is `*`, not `%`. ilike is
+    // case-insensitive, but array-containment (cs) is exact, and aliases are
+    // seeded lowercase — so lowercase the containment literal.
+    .or(
+      `name.ilike.*${safe}*,normalized.ilike.*${safe}*,aliases.cs.{"${safe.toLowerCase()}"}`,
+    )
     .order("name", { ascending: true })
     .limit(25);
   if (error) throw error;
