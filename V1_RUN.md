@@ -23,7 +23,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | B5 | First-run guidance + weekly-rotation framing | ✅ shipped (`63a7b5a`) — ALL BLOCKERS DONE |
 | M1 | Transactional recipe-save RPC — apply + wire (GATED: db push) | 🟡 committed-for-review — branch `m1-recipe-rpc-wiring` (needs you: apply migration, then merge) |
 | M2 | Tests below pure-lib layer (data.ts, routes, contexts, functions.ts) | ✅ shipped (`9629272`) — spine+functions done; routes/contexts still open (need RTL) |
-| M3 | iOS Safari input-zoom (base/form font ≥16px) | ⬜ todo |
+| M3 | iOS Safari input-zoom (base/form font ≥16px) | ✅ shipped (`1b32da7`) |
 | M4 | Mobile nav drawer: `inert`/focus-mgmt + modal focus traps + Escape | ⬜ todo |
 | M5 | Import breadth honesty (PDF-scope msg + allowlist gaps) | ⬜ todo |
 | M6 | Plated/batch toggle behind "advanced" or explained once | ⬜ todo |
@@ -37,6 +37,7 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **B4** error monitoring (Sentry, opt-in) → `git revert 83f4a05` (also removes @sentry/react dep)
 - **B5** first-run guide + rotation framing → `git revert 63a7b5a`
 - **M2** save/edit-spine + functions tests → `git revert 9629272` (test-only)
+- **M3** iOS input-zoom (form controls ≥16px on touch) → `git revert 1b32da7`
 
 ## 🟡 GATED — needs you: apply the transactional recipe-save RPC (M1)
 The client wiring is ready on branch **`m1-recipe-rpc-wiring`** (pushed), but it
@@ -101,6 +102,17 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
   "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### Tick 8 — 2026-07-23 — M3 ✅ shipped (`1b32da7`)
+iOS Safari input-zoom fix. Form controls computed to **13px** (inputs `font:inherit`
+from their wrapping `<label>`, not body's 15px) — under iOS's 16px zoom threshold.
+Added `@media (pointer: coarse) { input,select,textarea + .filter-bar select,.week-select { font-size:16px } }`
+— touch devices only, desktop compact sizing untouched. `pointer: coarse` (not a
+width query) correctly covers iPhone + iPad-in-landscape. **Verified in-browser**:
+desktop inputs stay 13px (rule inactive on fine pointer); unconditional rule-body
+injection flips login inputs 13→16px and reverts clean. Adversarial review (coverage +
+specificity/layout, find→verify): **0 defects** (iPad+trackpad concern refuted —
+iPadOS keeps reporting coarse). tsc + tests + build green.
 
 ### Tick 7 — 2026-07-23 — M2 ✅ shipped (`9629272`) — partial (spine + functions)
 First tests below the pure-lib layer. Scoped to the **riskiest** untested code
