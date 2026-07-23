@@ -66,13 +66,28 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
   through a fresh DB read; test data cleaned up (your list restored).
 
 ### 3. Polish & smaller gaps
-- ⬜ 3a. Manual ingredient search matches `name` only — also match
-  `normalized` + `aliases` (surfaces catalog synonyms). Pure web.
-- ⬜ 3b. Plated heuristic misses common mixed-ins (onion, celery, …) — expand
-  the keyword list (affects new imports/manual defaults only). Pure web.
-- ⬜ 3c. Misc UX cleanups found along the way (non-flow-removal).
+- ✅ 3a. **Catalog search now matches name + normalized + aliases.** Curated
+  regional synonyms surface ("capsicum"→Bell pepper, "courgette"→Zucchini).
+  Input sanitized against PostgREST or()/array-literal injection; aliases
+  containment literal lowercased (cs is exact, aliases seeded lowercase — a
+  capitalized/mobile query would otherwise miss). Shipped `07919a5`. Verified
+  live vs PostgREST (capitalized "Capsicum"→Bell pepper). Review caught the
+  case-sensitivity + injection surface.
+- ⏭️ 3b. **Plated-heuristic aromatics — DROPPED (intentional).** Adding
+  onion/celery/etc. to `lib/plated.ts` only changes the default for NEW imports
+  and diverges from the already-applied migration backfill (existing onion rows
+  stay plated). Making it consistent needs a gated reconciliation migration that
+  mutates real data — not worth it for a low-value, user-curatable field. The
+  per-ingredient plated TOGGLE already lets the user fix any row.
+- ⏭️ 3c. Misc UX — nothing concrete + safe enough to pursue autonomously
+  overnight (UX-flow changes are the user's, per the plan).
 
 ## Log (newest first)
+- **00:58 — 3a catalog search (name+normalized+aliases) → SHIPPED `07919a5`**
+  (prod). Verified live vs PostgREST. Review caught + fixed a case-sensitivity
+  bug (aliases cs is exact; lowercased the literal) + hardened injection. 3b
+  dropped (sync-divergence, low value), 3c none. **AGREED SCOPE COMPLETE.**
+  Continuing on deferred follow-ups toward 08:00 (see "After scope" below).
 - **00:38 — 2a+2b grocery client UI → SHIPPED `d3e1124`** (prod). Custom items +
   check-off. Verified live (add/check/remove/save round-trip via fresh DB read;
   data cleaned up). Adversarial review → 3 fixes (copyList excludes checked +
@@ -99,6 +114,18 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
   (every stack had a `?t=` provider; a fresh tab cold-load = 0 errors) — NOT a
   regression, impossible in prod (no Fast Refresh).
 
+## After scope (deferred follow-ups, tackled toward 08:00 in value/safety order)
+1. **Count units for custom grocery items** (client-only, ships): re-add the
+   Count option dropped in 2a/2b by storing displayUnit/displayAmount on custom
+   lines and rendering them as-is ("2 piece") instead of misleading grams. The
+   merge already carries the whole custom line, so counts survive plan edits.
+2. **Transactional recipe-save RPC** (commit-for-review, GATED): the proper fix
+   for the non-atomic 3-insert spine (1a is a client-side mitigation). A plpgsql
+   function wrapping insert recipe+ingredients+steps in one transaction; needs
+   db push + a client swap. Build + hand off, don't apply.
+3. **Test coverage** for tonight's shipped client logic (grocery sort / custom
+   validation / plated split) — extract pure helpers + vitest.
+
 ## Revert cheatsheet
 Each shipped item lists its commit + exact revert here as it lands.
 - Web revert (general): `cd web && git revert <sha> && git push` (Vercel auto-redeploys ~1 min).
@@ -111,6 +138,8 @@ Each shipped item lists its commit + exact revert here as it lands.
   UI; reverts the grocery checkbox/custom-item form. Safe; independent of 2c.
   Note: reverting the client leaves 2c's inert edge-fn change in place, which
   is harmless.)
+- **3a** `07919a5`: `cd web && git revert 07919a5 && git push` (pure client
+  search-query change; reverts to name-only ingredient search. Safe.)
 - **2c** `f38cdb6` (MONOREPO, edge fn): revert = `cd /Users/mindbullets/Developer/meal-planner && git revert f38cdb6` THEN redeploy:
   `supabase functions deploy edit-plan --project-ref sexsfjcstjoogaqvqlcq`. The
   change is additive/inert until the client writes checked/custom, so reverting
