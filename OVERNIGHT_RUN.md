@@ -83,6 +83,9 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
   overnight (UX-flow changes are the user's, per the plan).
 
 ## Log (newest first)
+- **01:16 — count units for custom grocery items → SHIPPED `7e816cd`** (prod).
+  Re-enables the Count option; "2 piece" instead of misleading grams. 80 tests
+  (3 new displayQty). Review clean. After-scope #1 done.
 - **00:58 — 3a catalog search (name+normalized+aliases) → SHIPPED `07919a5`**
   (prod). Verified live vs PostgREST. Review caught + fixed a case-sensitivity
   bug (aliases cs is exact; lowercased the literal) + hardened injection. 3b
@@ -115,10 +118,12 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
   regression, impossible in prod (no Fast Refresh).
 
 ## After scope (deferred follow-ups, tackled toward 08:00 in value/safety order)
-1. **Count units for custom grocery items** (client-only, ships): re-add the
-   Count option dropped in 2a/2b by storing displayUnit/displayAmount on custom
-   lines and rendering them as-is ("2 piece") instead of misleading grams. The
-   merge already carries the whole custom line, so counts survive plan edits.
+1. ✅ **Count units for custom grocery items** → SHIPPED `7e816cd` (prod). Count
+   custom items store displayUnit/displayAmount + show "2 piece" (ignoring the
+   metric/imperial toggle); displayQty helper moved to pure lib/grocery.ts with
+   3 unit tests (80 total). Review clean. Verified by unit tests + the proven
+   persistence round-trip (browser pane was unresponsive this stretch). Also
+   delivered part of follow-up #3 (test coverage).
 2. **Transactional recipe-save RPC** (commit-for-review, GATED): the proper fix
    for the non-atomic 3-insert spine (1a is a client-side mitigation). A plpgsql
    function wrapping insert recipe+ingredients+steps in one transaction; needs
@@ -140,6 +145,9 @@ Each shipped item lists its commit + exact revert here as it lands.
   is harmless.)
 - **3a** `07919a5`: `cd web && git revert 07919a5 && git push` (pure client
   search-query change; reverts to name-only ingredient search. Safe.)
+- **count-units** `7e816cd`: `cd web && git revert 7e816cd && git push` (pure
+  client; reverts to weight/volume-only custom items. Safe. Any already-saved
+  count custom lines keep their canonical g/ml; they'd just display as weight.)
 - **2c** `f38cdb6` (MONOREPO, edge fn): revert = `cd /Users/mindbullets/Developer/meal-planner && git revert f38cdb6` THEN redeploy:
   `supabase functions deploy edit-plan --project-ref sexsfjcstjoogaqvqlcq`. The
   change is additive/inert until the client writes checked/custom, so reverting
