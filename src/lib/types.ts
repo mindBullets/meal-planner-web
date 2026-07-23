@@ -188,6 +188,8 @@ export interface GroceryLineItem {
   qtyCanonical: number;
   unit: "g" | "ml";
   fromRecipes: string[];
+  checked?: boolean; // "have it" — struck through, kept in the list (not deleted)
+  custom?: boolean; // user-added item, not derived from any recipe
 }
 
 export interface WeeklyPlan {

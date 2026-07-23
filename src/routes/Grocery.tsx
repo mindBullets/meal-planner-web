@@ -9,6 +9,8 @@ import { useSearchParams } from "react-router-dom";
 import {
   convert,
   formatAmount,
+  IMPERIAL_GROUP,
+  METRIC_GROUP,
   toCanonical,
   type UnitSystem,
   unitLabel,
@@ -36,6 +38,11 @@ export function GroceryPage() {
   const [editing, setEditing] = useState<string | null>(null);
   const [editAmt, setEditAmt] = useState("");
   const [copied, setCopied] = useState(false);
+  // Add-custom-item form.
+  const [newName, setNewName] = useState("");
+  const [newAmt, setNewAmt] = useState("");
+  const [newUnit, setNewUnit] = useState("g");
+  const [addError, setAddError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!activeKitchenId) return;
@@ -67,6 +74,44 @@ export function GroceryPage() {
   function removeLine(key: string) {
     setItems((it) => (it ? it.filter((l) => lineKey(l) !== key) : it));
     setDirty(true);
+  }
+
+  function toggleChecked(key: string) {
+    setItems((it) =>
+      it
+        ? it.map((l) =>
+          lineKey(l) === key ? { ...l, checked: !l.checked } : l
+        )
+        : it
+    );
+    setDirty(true);
+  }
+
+  function addCustom() {
+    setAddError(null);
+    const name = newName.trim();
+    if (!name) return setAddError("Give the item a name.");
+    const amt = parseFloat(newAmt);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return setAddError("Enter an amount greater than 0.");
+    }
+    const c = toCanonical(amt, newUnit); // → canonical g/ml (count → nominal g)
+    const line: GroceryLineItem = {
+      ingredient: name,
+      ingredientId: null,
+      qtyCanonical: c.qty,
+      unit: c.unit,
+      fromRecipes: [],
+      custom: true,
+    };
+    // lineKey (name:normalized|unit) must stay unique — it's the row identity.
+    if (items?.some((l) => lineKey(l) === lineKey(line))) {
+      return setAddError(`"${name}" is already on the list.`);
+    }
+    setItems((it) => [...(it ?? []), line]);
+    setDirty(true);
+    setNewName("");
+    setNewAmt("");
   }
 
   function startEdit(l: GroceryLineItem) {
@@ -111,7 +156,15 @@ export function GroceryPage() {
 
   async function copyList() {
     if (!items) return;
-    const text = items
+    // Exclude "have it" items — the copied/shared list is what's left to buy —
+    // and match the on-screen alphabetical order.
+    const text = [...items]
+      .filter((l) => !l.checked)
+      .sort((a, b) =>
+        a.ingredient.localeCompare(b.ingredient, undefined, {
+          sensitivity: "base",
+        })
+      )
       .map((l) => {
         const d = convert(l.qtyCanonical, l.unit, system);
         return `• ${l.ingredient} — ${formatAmount(d.amount)} ${unitLabel(d.unit)}`;
@@ -161,15 +214,6 @@ export function GroceryPage() {
             <Link className="btn" to={planTo}>Go to the plan</Link>
           </div>
         )
-        : !items || items.length === 0
-        ? (
-          <div className="empty">
-            <p>Nothing to buy yet.</p>
-            <p className="muted">
-              Add recipes and regenerate the plan to build a shopping list.
-            </p>
-          </div>
-        )
         : (
           <>
             <div className="row" style={{ justifyContent: "space-between" }}>
@@ -190,64 +234,145 @@ export function GroceryPage() {
               </button>
             </div>
 
-            <ul className="list panel">
-              {items.map((l) => {
-                const key = lineKey(l);
-                const d = convert(l.qtyCanonical, l.unit, system);
-                return (
-                  <li key={key} className="list-row grocery">
-                    <span className="grow">{l.ingredient}</span>
-                    {editing === key
-                      ? (
-                        <span className="grocery-edit">
+            {!items || items.length === 0
+              ? (
+                <p className="muted" style={{ margin: "14px 2px" }}>
+                  Nothing from your plan yet — add recipes and regenerate, or add
+                  your own items below.
+                </p>
+              )
+              : (
+                <ul className="list panel">
+                  {[...items]
+                    .sort((a, b) =>
+                      (a.checked ? 1 : 0) - (b.checked ? 1 : 0) ||
+                      a.ingredient.localeCompare(b.ingredient, undefined, {
+                        sensitivity: "base",
+                      })
+                    )
+                    .map((l) => {
+                      const key = lineKey(l);
+                      const d = convert(l.qtyCanonical, l.unit, system);
+                      return (
+                        <li
+                          key={key}
+                          className={"list-row grocery" +
+                            (l.checked ? " checked" : "")}
+                        >
                           <input
-                            className="amt"
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step="0.01"
-                            value={editAmt}
-                            autoFocus
-                            aria-label={`New quantity for ${l.ingredient}`}
-                            onChange={(e) => setEditAmt(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") commitEdit(l);
-                              if (e.key === "Escape") setEditing(null);
-                            }}
+                            type="checkbox"
+                            className="check"
+                            checked={!!l.checked}
+                            onChange={() => toggleChecked(key)}
+                            aria-label={`Mark ${l.ingredient} as "have it"`}
                           />
-                          <span className="muted small">{unitLabel(d.unit)}</span>
+                          <span className="grow">
+                            {l.ingredient}
+                            {l.custom && <span className="tag-custom">added</span>}
+                          </span>
+                          {editing === key
+                            ? (
+                              <span className="grocery-edit">
+                                <input
+                                  className="amt"
+                                  type="number"
+                                  inputMode="decimal"
+                                  min={0}
+                                  step="0.01"
+                                  value={editAmt}
+                                  autoFocus
+                                  aria-label={`New quantity for ${l.ingredient}`}
+                                  onChange={(e) => setEditAmt(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") commitEdit(l);
+                                    if (e.key === "Escape") setEditing(null);
+                                  }}
+                                />
+                                <span className="muted small">
+                                  {unitLabel(d.unit)}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn secondary tiny"
+                                  onClick={() => commitEdit(l)}
+                                >
+                                  Done
+                                </button>
+                              </span>
+                            )
+                            : (
+                              <button
+                                type="button"
+                                className="qty"
+                                onClick={() => startEdit(l)}
+                                title="Edit quantity"
+                                aria-label={`Edit quantity for ${l.ingredient}`}
+                              >
+                                {formatAmount(d.amount)} {unitLabel(d.unit)}
+                              </button>
+                            )}
                           <button
                             type="button"
-                            className="btn secondary tiny"
-                            onClick={() => commitEdit(l)}
+                            className="icon-btn"
+                            onClick={() => removeLine(key)}
+                            title="Remove from the list"
+                            aria-label={`Remove ${l.ingredient}`}
                           >
-                            Done
+                            ✕
                           </button>
-                        </span>
-                      )
-                      : (
-                        <button
-                          type="button"
-                          className="qty"
-                          onClick={() => startEdit(l)}
-                          title="Edit quantity"
-                          aria-label={`Edit quantity for ${l.ingredient}`}
-                        >
-                          {formatAmount(d.amount)} {unitLabel(d.unit)}
-                        </button>
-                      )}
-                    <button
-                      type="button"
-                      className="btn secondary tiny"
-                      onClick={() => removeLine(key)}
-                      title="Remove from the list"
-                    >
-                      Have it
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                        </li>
+                      );
+                    })}
+                </ul>
+              )}
+
+            <div className="add-custom panel">
+              <input
+                className="grow"
+                placeholder="Add an item…"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") addCustom();
+                }}
+                aria-label="Custom item name"
+              />
+              <input
+                className="amt"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.01"
+                placeholder="Amt"
+                value={newAmt}
+                onChange={(e) => setNewAmt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") addCustom();
+                }}
+                aria-label="Custom item amount"
+              />
+              <select
+                className="unit"
+                value={newUnit}
+                onChange={(e) => setNewUnit(e.target.value)}
+                aria-label="Custom item unit"
+              >
+                <optgroup label="Metric">
+                  {METRIC_GROUP.map((u) => (
+                    <option key={u} value={u}>{unitLabel(u)}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Imperial">
+                  {IMPERIAL_GROUP.map((u) => (
+                    <option key={u} value={u}>{unitLabel(u)}</option>
+                  ))}
+                </optgroup>
+              </select>
+              <button type="button" className="btn secondary" onClick={addCustom}>
+                Add
+              </button>
+            </div>
+            {addError && <p className="error small">{addError}</p>}
 
             {dirty && (
               <div className="savebar">

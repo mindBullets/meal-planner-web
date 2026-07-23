@@ -1747,6 +1747,41 @@ a.slot-title:hover {
   gap: 10px;
 }
 
+.list-row.grocery .check {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.list-row.grocery.checked .grow {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.tag-custom {
+  margin-left: 8px;
+  font-size: var(--text-caption);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+  vertical-align: middle;
+}
+
+.add-custom {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 10px;
+}
+
+.add-custom .amt {
+  width: 72px;
+}
+
 .grocery-edit {
   display: flex;
   align-items: center;
