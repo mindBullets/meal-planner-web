@@ -25,7 +25,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | M2 | Tests below pure-lib layer (data.ts, routes, contexts, functions.ts) | ✅ shipped (`9629272`) — spine+functions done; routes/contexts still open (need RTL) |
 | M3 | iOS Safari input-zoom (base/form font ≥16px) | ✅ shipped (`1b32da7`) |
 | M4 | Mobile nav drawer: `inert`/focus-mgmt + modal focus traps + Escape | ✅ shipped (`aa4808d`) |
-| M5 | Import breadth honesty (PDF-scope msg + allowlist gaps) | ⬜ todo |
+| M5 | Import breadth honesty (PDF-scope msg + allowlist gaps) | ✅ shipped (`ae91ae2`) |
 | M6 | Plated/batch toggle behind "advanced" or explained once | ⬜ todo |
 | M7 | Lost-update protection (deferred per CUT LIST — confirm) | ⬜ todo |
 
@@ -39,6 +39,7 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **M2** save/edit-spine + functions tests → `git revert 9629272` (test-only)
 - **M3** iOS input-zoom (form controls ≥16px on touch) → `git revert 1b32da7`
 - **M4** drawer/modal a11y (inert + focus traps) → `git revert aa4808d`
+- **M5** import-breadth honesty (NYT-PDF guard + allowlist guidance) → `git revert ae91ae2`
 
 ## 🟡 GATED — needs you: apply the transactional recipe-save RPC (M1)
 The client wiring is ready on branch **`m1-recipe-rpc-wiring`** (pushed), but it
@@ -112,6 +113,20 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
   "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### Tick 10 — 2026-07-23 — M5 ✅ shipped (`ae91ae2`)
+Import breadth made honest (not expanded — allowlist mirrors the gated server).
+New tested `looksLikeNytPdf(items)` mirrors `parseNytPdf`'s INGREDIENTS+PREPARATION
+header detection; ImportPdf now warns prominently on the review screen when a PDF
+isn't NYT-shaped (or parses to 0 ingredients) — silent garbage-import → visible
+"review carefully / add manually". PDF copy reframed to "Built for NYT Cooking
+exports". ImportRecipe: a note names the popular sites that AREN'T supported
+(NYT web, AllRecipes, Serious Eats, Food Network, Bon Appétit) and links to PDF
+import / manual entry. Adversarial review (6 agents): **0 defects** (heuristic
+mirrors the parser exactly, `ingredients.length===0` can't false-positive since
+groupIngredients always yields ≥1 group, copy verified accurate). tsc + 101 tests
+(3 new) + build green; clean code-load. Import pages behind auth → not visually
+smoke-tested (no session); leaned on tests + review.
 
 ### Tick 9 — 2026-07-23 — M4 ✅ shipped (`aa4808d`)
 Nav-drawer + modal a11y. New `useFocusTrap` hook (focus-in, Tab cycle, Escape,
