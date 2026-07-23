@@ -436,51 +436,38 @@ function stepRows(recipeId: string, steps: { step_order: number; text: string }[
   }));
 }
 
-/** The save spine: recipe → ingredients → steps, no DB transaction (Supabase
- *  has no client-side transactions; a true one would need an RPC). Each
- *  `.insert(array)` is one atomic statement, so a failure is whole-statement.
- *  On any child-insert failure we compensating-delete the freshly-created
- *  recipe (cascade removes whatever landed) so a partial save never orphans a
- *  half-saved recipe row. */
+/** Atomic recipe save: recipe + ingredients + steps in ONE transaction via the
+ *  create_recipe_with_children RPC (migration 20260723000000, monorepo). A
+ *  partial failure rolls back cleanly server-side, so there's no orphaned recipe
+ *  and no best-effort compensating delete. The function is SECURITY INVOKER, so
+ *  the caller's column grants + RLS still apply (same authorization as the direct
+ *  inserts). Returns the new recipe id.
+ *
+ *  ⚠️ Requires the RPC to exist in the DB — do NOT ship until the migration is
+ *  applied (`supabase db push`), or every save 404s. */
 export async function insertRecipe(input: NewRecipeInput): Promise<string> {
-  const { data: rec, error: e1 } = await supabase
-    .from("recipe")
-    .insert({
-      kitchen_id: input.kitchenId,
-      title: input.title,
-      servings: input.servings,
-      kind: input.kind,
-      eligible_slots: input.eligibleSlots,
-      stated_macros: input.statedMacros,
-      source_url: input.sourceUrl,
-    })
-    .select("id")
-    .single();
-  if (e1) throw e1;
-  const recipeId = (rec as { id: string }).id;
-
-  try {
-    if (input.ingredients.length) {
-      const { error: e2 } = await supabase.from("recipe_ingredient").insert(
-        ingredientRows(recipeId, input.ingredients),
-      );
-      if (e2) throw e2;
-    }
-    if (input.steps.length) {
-      const { error: e3 } = await supabase.from("recipe_step").insert(
-        stepRows(
-          recipeId,
-          input.steps.map((text, idx) => ({ step_order: idx + 1, text })),
-        ),
-      );
-      if (e3) throw e3;
-    }
-  } catch (err) {
-    // Best-effort compensating delete; surface the original failure regardless.
-    await supabase.from("recipe").delete().eq("id", recipeId);
-    throw err;
-  }
-  return recipeId;
+  const { data, error } = await supabase.rpc("create_recipe_with_children", {
+    p_kitchen_id: input.kitchenId,
+    p_title: input.title,
+    p_servings: input.servings,
+    p_kind: input.kind,
+    p_eligible_slots: input.eligibleSlots,
+    p_stated_macros: input.statedMacros,
+    p_source_url: input.sourceUrl,
+    p_ingredients: input.ingredients.map((g) => ({
+      ingredient_id: g.ingredientId,
+      name: g.name,
+      qty_canonical: g.qtyCanonical,
+      unit: g.unit,
+      role: g.role,
+      display_amount: g.displayAmount,
+      display_unit: g.displayUnit,
+      plated: g.plated,
+    })),
+    p_steps: input.steps.map((text, i) => ({ step_order: i + 1, text })),
+  });
+  if (error) throw error;
+  return data as string;
 }
 
 /** A recipe_ingredient row as stored (snake_case) — snapshotted for rollback. */
