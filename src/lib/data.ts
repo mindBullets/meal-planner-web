@@ -412,8 +412,36 @@ export interface NewRecipeInput {
   steps: string[];
 }
 
-/** The save spine: 3 sequential inserts (recipe → ingredients → steps).
- *  No transaction (mirrors iOS) — a partial failure can orphan a recipe row. */
+/** Rows for the recipe_ingredient bulk insert (a single atomic statement). */
+function ingredientRows(recipeId: string, ings: NewRecipeIngredient[]) {
+  return ings.map((g) => ({
+    recipe_id: recipeId,
+    ingredient_id: g.ingredientId,
+    name: g.name,
+    qty_canonical: g.qtyCanonical,
+    unit: g.unit,
+    role: g.role,
+    display_amount: g.displayAmount,
+    display_unit: g.displayUnit,
+    plated: g.plated,
+  }));
+}
+
+/** Rows for the recipe_step bulk insert. */
+function stepRows(recipeId: string, steps: { step_order: number; text: string }[]) {
+  return steps.map((s) => ({
+    recipe_id: recipeId,
+    step_order: s.step_order,
+    text: s.text,
+  }));
+}
+
+/** The save spine: recipe → ingredients → steps, no DB transaction (Supabase
+ *  has no client-side transactions; a true one would need an RPC). Each
+ *  `.insert(array)` is one atomic statement, so a failure is whole-statement.
+ *  On any child-insert failure we compensating-delete the freshly-created
+ *  recipe (cascade removes whatever landed) so a partial save never orphans a
+ *  half-saved recipe row. */
 export async function insertRecipe(input: NewRecipeInput): Promise<string> {
   const { data: rec, error: e1 } = await supabase
     .from("recipe")
@@ -431,42 +459,120 @@ export async function insertRecipe(input: NewRecipeInput): Promise<string> {
   if (e1) throw e1;
   const recipeId = (rec as { id: string }).id;
 
-  if (input.ingredients.length) {
-    const { error: e2 } = await supabase.from("recipe_ingredient").insert(
-      input.ingredients.map((g) => ({
-        recipe_id: recipeId,
-        ingredient_id: g.ingredientId,
-        name: g.name,
-        qty_canonical: g.qtyCanonical,
-        unit: g.unit,
-        role: g.role,
-        display_amount: g.displayAmount,
-        display_unit: g.displayUnit,
-        plated: g.plated,
-      })),
-    );
-    if (e2) throw e2;
-  }
-
-  if (input.steps.length) {
-    const { error: e3 } = await supabase.from("recipe_step").insert(
-      input.steps.map((text, idx) => ({
-        recipe_id: recipeId,
-        step_order: idx + 1,
-        text,
-      })),
-    );
-    if (e3) throw e3;
+  try {
+    if (input.ingredients.length) {
+      const { error: e2 } = await supabase.from("recipe_ingredient").insert(
+        ingredientRows(recipeId, input.ingredients),
+      );
+      if (e2) throw e2;
+    }
+    if (input.steps.length) {
+      const { error: e3 } = await supabase.from("recipe_step").insert(
+        stepRows(
+          recipeId,
+          input.steps.map((text, idx) => ({ step_order: idx + 1, text })),
+        ),
+      );
+      if (e3) throw e3;
+    }
+  } catch (err) {
+    // Best-effort compensating delete; surface the original failure regardless.
+    await supabase.from("recipe").delete().eq("id", recipeId);
+    throw err;
   }
   return recipeId;
 }
 
-/** Update a recipe's spine + replace its ingredients and steps. Not
- *  transactional (mirrors insertRecipe); the recipe row is updated first. */
+/** A recipe_ingredient row as stored (snake_case) — snapshotted for rollback. */
+type StoredIngredientRow = {
+  ingredient_id: string | null;
+  name: string;
+  qty_canonical: number;
+  unit: "g" | "ml";
+  role: IngredientRole;
+  display_amount: number | null;
+  display_unit: string | null;
+  plated: boolean;
+};
+
+/** Update a recipe's spine + replace its ingredients and steps. No DB
+ *  transaction is available client-side, so this is ordered to be as consistent
+ *  as possible under a partial failure (a true fix is an RPC wrapping it all in
+ *  one transaction — see OVERNIGHT_RUN.md):
+ *   - Both child sets use **delete-then-insert guarded by a rollback** (on an
+ *     insert failure, re-insert the snapshot). Delete-first means new + old rows
+ *     never coexist, so a failed delete can't leave duplicate rows — important
+ *     because grocery + macro math *sum* recipe_ingredient rows without
+ *     deduping, so a stray duplicate would silently double quantities/macros.
+ *   - The recipe's scalar fields (incl. `servings`, the grocery divisor) are
+ *     updated **last**, and steps are swapped **before** ingredients — so any
+ *     child failure rolls its set back to the old rows and leaves `servings`
+ *     consistent with the old ingredients. Only a full success flips the
+ *     scalars; the sole residual mismatch window is a failure of the final
+ *     scalar update itself (new children, old scalars). */
 export async function updateRecipe(
   recipeId: string,
   input: Omit<NewRecipeInput, "kitchenId">,
 ): Promise<void> {
+  // Snapshot the current children (full rows) so either swap can roll back.
+  const [oldIng, oldStep] = await Promise.all([
+    supabase.from("recipe_ingredient").select(
+      "ingredient_id, name, qty_canonical, unit, role, display_amount, display_unit, plated",
+    ).eq("recipe_id", recipeId),
+    supabase.from("recipe_step").select("step_order, text").eq(
+      "recipe_id",
+      recipeId,
+    ),
+  ]);
+  if (oldIng.error) throw oldIng.error;
+  if (oldStep.error) throw oldStep.error;
+  const oldIngredients = (oldIng.data ?? []) as StoredIngredientRow[];
+  const oldSteps = (oldStep.data ?? []) as { step_order: number; text: string }[];
+
+  // Steps first (unique(recipe_id, step_order) forces delete-before-insert).
+  const delStep = await supabase
+    .from("recipe_step")
+    .delete()
+    .eq("recipe_id", recipeId);
+  if (delStep.error) throw delStep.error;
+  if (input.steps.length) {
+    const { error: e3 } = await supabase.from("recipe_step").insert(
+      stepRows(
+        recipeId,
+        input.steps.map((text, idx) => ({ step_order: idx + 1, text })),
+      ),
+    );
+    if (e3) {
+      if (oldSteps.length) {
+        await supabase.from("recipe_step").insert(stepRows(recipeId, oldSteps));
+      }
+      throw e3;
+    }
+  }
+
+  // Ingredients: delete-then-insert (no coexistence → no duplicate rows), with
+  // a rollback to the snapshot on insert failure (no data loss).
+  const delIng = await supabase
+    .from("recipe_ingredient")
+    .delete()
+    .eq("recipe_id", recipeId);
+  if (delIng.error) throw delIng.error;
+  if (input.ingredients.length) {
+    const { error: e2 } = await supabase.from("recipe_ingredient").insert(
+      ingredientRows(recipeId, input.ingredients),
+    );
+    if (e2) {
+      if (oldIngredients.length) {
+        await supabase.from("recipe_ingredient").insert(
+          oldIngredients.map((r) => ({ recipe_id: recipeId, ...r })),
+        );
+      }
+      throw e2;
+    }
+  }
+
+  // Scalars last: a child failure above leaves the old servings/children pair
+  // intact; the scalars flip only once the children are fully swapped.
   const { error: e1 } = await supabase
     .from("recipe")
     .update({
@@ -479,44 +585,6 @@ export async function updateRecipe(
     })
     .eq("id", recipeId);
   if (e1) throw e1;
-
-  const delIng = await supabase
-    .from("recipe_ingredient")
-    .delete()
-    .eq("recipe_id", recipeId);
-  if (delIng.error) throw delIng.error;
-  if (input.ingredients.length) {
-    const { error: e2 } = await supabase.from("recipe_ingredient").insert(
-      input.ingredients.map((g) => ({
-        recipe_id: recipeId,
-        ingredient_id: g.ingredientId,
-        name: g.name,
-        qty_canonical: g.qtyCanonical,
-        unit: g.unit,
-        role: g.role,
-        display_amount: g.displayAmount,
-        display_unit: g.displayUnit,
-        plated: g.plated,
-      })),
-    );
-    if (e2) throw e2;
-  }
-
-  const delStep = await supabase
-    .from("recipe_step")
-    .delete()
-    .eq("recipe_id", recipeId);
-  if (delStep.error) throw delStep.error;
-  if (input.steps.length) {
-    const { error: e3 } = await supabase.from("recipe_step").insert(
-      input.steps.map((text, idx) => ({
-        recipe_id: recipeId,
-        step_order: idx + 1,
-        text,
-      })),
-    );
-    if (e3) throw e3;
-  }
 }
 
 // ---- ingredient catalog ----
