@@ -102,6 +102,14 @@ export function PlanPage() {
   const [copyChoices, setCopyChoices] = useState<
     { week_of: string; status: string }[]
   >([]);
+  // One-time explainer of the once-per-week rotation model (dismissed forever).
+  const [rotationHintSeen, setRotationHintSeen] = useState(
+    () => localStorage.getItem("planRotationHintSeen") === "1",
+  );
+  function dismissRotationHint() {
+    localStorage.setItem("planRotationHintSeen", "1");
+    setRotationHintSeen(true);
+  }
 
   const nameOf = useCallback(
     (id: string) => members.find((m) => m.id === id)?.name ?? "Member",
@@ -166,7 +174,11 @@ export function PlanPage() {
         setPlannedWeeks(new Set(weeks.map((w) => w.week_of)));
         setCompositions(comps);
         if (existing) setPlan(existing);
-        else if (isCurrent) await runGenerate();
+        // Auto-generate the current week's first plan ONLY when there are recipes
+        // to plan from — otherwise a brand-new kitchen gets a spinner promising
+        // "matching recipes" followed by an all-empty plan. With no recipes we
+        // fall through to the first-run guide instead.
+        else if (isCurrent && comps.size > 0) await runGenerate();
       } catch (e) {
         if (!cancelled) setError((e as Error)?.message ?? String(e));
       } finally {
@@ -375,6 +387,8 @@ export function PlanPage() {
   );
   const planSlots = plan?.slots?.slots ?? [];
   const allEmpty = planSlots.length > 0 && planSlots.every((s) => !s.recipeId);
+  const hasRecipes = compositions.size > 0; // brand-new kitchens have none yet
+  const hasMeals = planSlots.some((s) => s.recipeId);
   const canEdit = !isPast;
 
   return (
@@ -462,6 +476,24 @@ export function PlanPage() {
       {notice && <div className="notice">{notice}</div>}
       {error && <div className="error">{error}</div>}
 
+      {plan && hasMeals && canEdit && !rotationHintSeen && (
+        <div className="notice">
+          <p style={{ marginTop: 0 }}>
+            <strong>How your week works:</strong> this one set of meals is your
+            rotation — it repeats through the week, so you shop and prep once.
+            Swap any dish, add extras with <em>+ Dish</em>, or use Regenerate for
+            a fresh set.
+          </p>
+          <button
+            type="button"
+            className="btn tiny secondary"
+            onClick={dismissRotationHint}
+          >
+            Got it
+          </button>
+        </div>
+      )}
+
       {reconciliation.length > 0 && (
         <MacroBudget reconciliation={reconciliation} nameOf={nameOf} />
       )}
@@ -490,18 +522,40 @@ export function PlanPage() {
 
       {!plan
         ? (
-          <div className="empty">
-            <p>
-              {isPast
-                ? "No plan was saved for this week."
-                : "No plan for this week yet."}
-            </p>
-            {!isPast && (
-              <p className="muted">
-                Generate one, or copy a previous week to start from.
-              </p>
-            )}
-          </div>
+          !hasRecipes && isCurrent
+            ? (
+              <div className="empty">
+                <h2>Welcome — let's set up your first week</h2>
+                <p className="muted">
+                  The planner builds each week from <strong>your</strong> recipes,
+                  so the first step is adding a few. Tag each with the meals it
+                  fits (breakfast, lunch…); the planner then portions them to
+                  everyone's targets and builds your grocery list.
+                </p>
+                <Link className="btn" to="/recipes/new">
+                  Add your first recipe
+                </Link>
+                <p className="muted small" style={{ marginTop: 10 }}>
+                  Or import one: <Link to="/recipes/import">from a link</Link>
+                  {" · "}
+                  <Link to="/recipes/import-pdf">from a NYT Cooking PDF</Link>.
+                </p>
+              </div>
+            )
+            : (
+              <div className="empty">
+                <p>
+                  {isPast
+                    ? "No plan was saved for this week."
+                    : "No plan for this week yet."}
+                </p>
+                {!isPast && (
+                  <p className="muted">
+                    Generate one, or copy a previous week to start from.
+                  </p>
+                )}
+              </div>
+            )
         )
         : (
           <div className="slots">
