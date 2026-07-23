@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { groupIngredients, parseIngredient, parseNytPdf } from "./recipeText";
+import {
+  groupIngredients,
+  looksLikeNytPdf,
+  parseIngredient,
+  parseNytPdf,
+} from "./recipeText";
 import type { PdfItem } from "./pdf";
 
 const item = (
@@ -36,6 +41,26 @@ const CURRY_ITEMS: PdfItem[] = [
   item(36, 718, "ABOUT THIS RECIPE", 130, 2),
   item(36, 692, "This one-skillet Japanese curry combines beef.", 400, 2),
 ];
+
+describe("looksLikeNytPdf (guards against silent garbage on non-NYT PDFs)", () => {
+  it("recognises a real NYT export (has INGREDIENTS + PREPARATION headers)", () => {
+    expect(looksLikeNytPdf(CURRY_ITEMS)).toBe(true);
+  });
+
+  it("rejects a PDF missing the column headers (e.g. AllRecipes/a plain doc)", () => {
+    const notNyt: PdfItem[] = [
+      item(72, 700, "Grandma's Chili"),
+      item(72, 660, "1 lb ground beef"),
+      item(72, 640, "2 cans kidney beans"),
+      item(72, 600, "Brown the beef, then simmer everything for an hour."),
+    ];
+    expect(looksLikeNytPdf(notNyt)).toBe(false);
+  });
+
+  it("requires BOTH headers (ingredients-only is not enough)", () => {
+    expect(looksLikeNytPdf([item(36, 586, "INGREDIENTS")])).toBe(false);
+  });
+});
 
 describe("parseNytPdf (real NYT two-column geometry)", () => {
   const d = parseNytPdf(CURRY_ITEMS);

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BackLink } from "../components/BackLink";
 import { extractPdfItems } from "../lib/pdf";
-import { parseNytPdf } from "../lib/recipeText";
+import { looksLikeNytPdf, parseNytPdf } from "../lib/recipeText";
 
 export function ImportPdfPage() {
   const navigate = useNavigate();
@@ -23,14 +23,18 @@ export function ImportPdfPage() {
         );
       }
       const draft = parseNytPdf(items);
-      navigate("/recipes/new", {
-        state: {
-          draft,
-          warnings: [
-            "Imported from a PDF — check the ingredients and amounts, and tag meal slots before saving.",
-          ],
-        },
-      });
+      const warnings = [
+        "Imported from a PDF — check the ingredients and amounts, and tag meal slots before saving.",
+      ];
+      // The parser is tuned for NYT Cooking's exact two-column layout. On any
+      // other PDF it produces a confident-but-likely-wrong draft; surface that
+      // instead of failing silently.
+      if (!looksLikeNytPdf(items) || draft.ingredients.length === 0) {
+        warnings.unshift(
+          "This didn't look like a NYT Cooking PDF. The importer only understands NYT Cooking's layout, so the fields below may be wrong or incomplete — review every one carefully, or go back and add the recipe manually.",
+        );
+      }
+      navigate("/recipes/new", { state: { draft, warnings } });
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
       setBusy(false);
@@ -45,10 +49,11 @@ export function ImportPdfPage() {
       </div>
       <section className="panel">
         <p className="muted small">
-          Export a recipe as a PDF (e.g. from NYT Cooking) and drop it here. We
-          read it and fill in the form for you to review, match ingredients, and
-          tag meal slots. Most PDFs don&apos;t include nutrition — use
-          &quot;Verify with USDA&quot; on the saved recipe to compute macros.
+          Built for <strong>NYT Cooking</strong> PDF exports — drop one here and
+          we read its two-column layout and fill in the form for you to review.
+          Other PDF layouts often won&apos;t parse correctly; we&apos;ll flag it
+          if a PDF doesn&apos;t look like NYT Cooking. PDFs carry no nutrition —
+          use &quot;Verify with USDA&quot; on the saved recipe to compute macros.
         </p>
         <label className={"filedrop" + (busy ? " busy" : "")}>
           <input

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { BackLink } from "../components/BackLink";
 import { importRecipe } from "../lib/functions";
 import {
@@ -59,7 +59,8 @@ export function ImportRecipePage() {
             ? <div className="notice">✓ {check.host} is supported</div>
             : (
               <div className="error">
-                {check.host ?? "That"} isn&apos;t a supported site.
+                {check.host ?? "That"} isn&apos;t a supported site — see the
+                options below.
               </div>
             ))}
         {wasRepaired && (
@@ -84,6 +85,14 @@ export function ImportRecipePage() {
 
       <section className="panel">
         <h2>Supported sites</h2>
+        <p className="muted small">
+          URL import works only with the sites below (they publish structured
+          recipe data we can read reliably). Popular sites like NYT Cooking,
+          AllRecipes, Serious Eats, Food Network, and Bon Appétit{" "}
+          <strong>aren&apos;t supported here</strong> — for a NYT Cooking recipe,{" "}
+          <Link to="/recipes/import-pdf">import its PDF</Link> instead; for
+          anything else, <Link to="/recipes/new">add it manually</Link>.
+        </p>
         <div className="chips">
           {IMPORT_ALLOWLIST.map((h) => (
             <span key={h} className="chip-static">{h}</span>

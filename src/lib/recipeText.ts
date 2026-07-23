@@ -243,6 +243,20 @@ function detectUnitSystem(ings: DraftIngredient[]): "imperial" | "metric" {
 
 /** Parse a NYT Cooking PDF (positioned items) into a review-ready draft.
  *  Heuristic + geometry — no catalog match, no macros (human fills those in). */
+/** Whether a PDF's positioned items look like a NYT Cooking export — the only
+ *  layout parseNytPdf understands. It keys on the two column headers below; when
+ *  either is missing the parse silently falls back to guesswork (grabbing every
+ *  left-column line as an "ingredient"), so the caller should warn the user
+ *  rather than present a confident-but-wrong draft. Mirrors parseNytPdf's own
+ *  ingHeader/prepHeader detection exactly. */
+export function looksLikeNytPdf(items: PdfItem[]): boolean {
+  const hasIngredients = items.some((i) => i.text.trim() === "INGREDIENTS");
+  const hasPreparation = items.some((i) =>
+    /^(PREPARATION|DIRECTIONS|METHOD)$/i.test(i.text.trim())
+  );
+  return hasIngredients && hasPreparation;
+}
+
 export function parseNytPdf(items: PdfItem[]): ImportDraft {
   const ingHeader = items.find((i) => i.text.trim() === "INGREDIENTS");
   const prepHeader = items.find((i) =>
