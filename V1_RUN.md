@@ -24,7 +24,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | M1 | Transactional recipe-save RPC — apply + wire (GATED: db push) | 🟡 committed-for-review — branch `m1-recipe-rpc-wiring` (needs you: apply migration, then merge) |
 | M2 | Tests below pure-lib layer (data.ts, routes, contexts, functions.ts) | ✅ shipped (`9629272`) — spine+functions done; routes/contexts still open (need RTL) |
 | M3 | iOS Safari input-zoom (base/form font ≥16px) | ✅ shipped (`1b32da7`) |
-| M4 | Mobile nav drawer: `inert`/focus-mgmt + modal focus traps + Escape | ⬜ todo |
+| M4 | Mobile nav drawer: `inert`/focus-mgmt + modal focus traps + Escape | ✅ shipped (`aa4808d`) |
 | M5 | Import breadth honesty (PDF-scope msg + allowlist gaps) | ⬜ todo |
 | M6 | Plated/batch toggle behind "advanced" or explained once | ⬜ todo |
 | M7 | Lost-update protection (deferred per CUT LIST — confirm) | ⬜ todo |
@@ -38,6 +38,7 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **B5** first-run guide + rotation framing → `git revert 63a7b5a`
 - **M2** save/edit-spine + functions tests → `git revert 9629272` (test-only)
 - **M3** iOS input-zoom (form controls ≥16px on touch) → `git revert 1b32da7`
+- **M4** drawer/modal a11y (inert + focus traps) → `git revert aa4808d`
 
 ## 🟡 GATED — needs you: apply the transactional recipe-save RPC (M1)
 The client wiring is ready on branch **`m1-recipe-rpc-wiring`** (pushed), but it
@@ -62,6 +63,15 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
 3. Until then: no Sentry code is even downloaded (dead-code-eliminated). Once on,
    query strings (kitchen_id/ids/?week=) are stripped before egress + console
    breadcrumbs off (privacy hardening from the review).
+
+## 🔎 M4 a11y — remaining minors (NOT regressions; core drawer/modal a11y is done)
+- **[minor] Copy-into-an-already-planned week → after "Replace" confirm, focus lands
+  on `<body>`.** The confirm's trigger is the ephemeral Copy button (inside the copy
+  modal, which unmounts). Narrow path; NOT a regression (pre-M4 focus went to body
+  there too). Common paths (copy into empty week, plain close) return focus correctly.
+- **[minor] Background `<main>` isn't `inert`/`aria-hidden` while a drawer/modal is
+  open** — keyboard IS trapped, but an AT virtual-cursor can still read behind the
+  overlay. Pre-existing; a nice enhancement (inert the siblings) for a later pass.
 
 ## 🔎 Pre-existing Plan.tsx warts (surfaced during B5 review — NOT B5 regressions, candidates for a later tick)
 - **[major] Current-week generation dead-end:** if the current week's auto-generate
@@ -102,6 +112,20 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
   "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### Tick 9 — 2026-07-23 — M4 ✅ shipped (`aa4808d`)
+Nav-drawer + modal a11y. New `useFocusTrap` hook (focus-in, Tab cycle, Escape,
+guarded return-focus). Drawer: `inert`+`aria-hidden` when closed on mobile
+(matchMedia 860px), focus-trapped when open, state reset on desktop resize.
+ConfirmContext + Plan copy-modal: focus traps + return-focus; OverflowMenu returns
+focus to its ⋯ trigger. **Adversarial review (12 agents) found a MAJOR + 3 minors,
+all fixed** (the major: the copy-modal trap cleanup stole the "Replace" dialog's
+autofocus — fixed by a guarded restore that skips when focus moved to another live
+element). **2-agent re-verify: all 4 resolved**, guarded-restore traced correct
+across drawer-close / mobile→desktop-resize / dialog-from-dialog / normal-close;
+2 non-regression minors logged above + a forward-Tab symmetry nit fixed. tsc + 98
+tests + build green; clean code-load. **Authed drawer/modal UI not visually
+smoke-tested (no session)** — leaned on tsc/tests/build + 14 review agents.
 
 ### Tick 8 — 2026-07-23 — M3 ✅ shipped (`1b32da7`)
 iOS Safari input-zoom fix. Form controls computed to **13px** (inputs `font:inherit`
