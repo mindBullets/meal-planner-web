@@ -6,6 +6,8 @@ Reimplement the existing SwiftUI iOS app as a web app against the **same Supabas
 
 > **Status — 2026-07-21: BUILT.** The web app is feature-complete and deploy-ready in its own repo (`meal-planner-web`). This doc is now the **as-implemented** reference. §1 (backend contract) is unchanged and remains the source of truth. §3 lists the **actual** routes, §4 the build status, §5 how each open question resolved, §6 the as-built architecture. Web auth shipped as **email/password + Google OAuth** (Apple-on-web was deferred).
 
+> **⭐ LIVE + ACTIVELY USED — see §7 for the 2026-07-22 session log and the two OPEN issues to pick up next.** Deployed at **https://meals.aftline.com** (Vercel `meal-planner-web`, Cloudflare DNS-only CNAME). Google button was later **removed** (email/password only — user didn't want a Google review). The pilot kitchen (`pilot@example.com` / `pilot-pass-12345`) is now the user's **real data** (members renamed Jumar + Kristi) — mutate carefully.
+
 ---
 
 ## 1. Reused backend contract (the fixed contract)
@@ -378,3 +380,35 @@ src/
 **Verified live** (pilot `pilot@example.com` / `pilot-pass-12345`, "Pilot Kitchen"): login, plan generate+render, settings, recipes list/search, add + edit recipe, catalog search, both confirm modals, and PDF import (parser validated on the real NYT curry + pork-chop PDFs — 11 & 5 ingredients).
 
 12. **Column-grant discipline.** Sending any server-only column (`recipe.accuracy_status/computed_macros/last_used_at/use_count`, `weekly_plan.generated_at/warnings`, `member.is_owner/user_id/kitchen_id`, or a global `ingredient` row) 403s. The web data layer must whitelist exactly the granted columns on every insert/update.
+---
+
+## 7. Session log — 2026-07-22 (post-launch iteration) + OPEN ISSUES
+
+Everything below shipped to `meal-planner-web@main` (auto-deploys to meals.aftline.com) and, where noted, to the Supabase edge functions. Backend changes live in the **monorepo** (`meal-planner`), web changes in the **meal-planner-web** repo.
+
+### Shipped this session (newest first)
+- **Per-person ingredient grams on the plan slot row** (web) — each member's portion lists grams of each ingredient = `(qty_canonical ÷ recipe.servings) × portion scale`, omitted excluded, sorted desc, kcal kept on the right; replaced the opaque `3.0×`. `lib/data.ts listRecipeCompositions` + `routes/Plan.tsx portionGrams`. **⚠️ SEE OPEN ISSUE #1 — this is the wrong model for mixed dishes.**
+- **Grocery ÷servings fix** (backend, DEPLOYED generate-plan + edit-plan) — `buildGroceryList` treated `qty_canonical` (a WHOLE-RECIPE total) as per-serving, inflating every line by `recipe.servings` (pilot showed 99 lb turkey/wk). Now `÷ perServing`. New `generator_test` locks `servings>1`; existing plans need a **regenerate** to pick it up. **LOAD-BEARING: `recipe_ingredient.qty_canonical` = whole-recipe total; per-serving = ÷ servings. Macros ARE per-serving. Anything scaling qty by a servings-count MUST ÷ recipe.servings first.**
+- **Macro budget widget** (web, "B2b") — per-member tiles atop the plan: a row per macro with a `P 84g left` cluster + progress meter (red + "over" past target); **no calories** (user: noise). Replaced the yellow ±10% warning banner; other generator notes collapse into a quiet "N notes" disclosure; the old bottom "Daily targets" kcal panel removed. `components/MacroBudget.tsx`.
+- **Sidebar today glyph + quiet highlight** — this-week row has a calendar-page icon (day number) + always-on faint brand tint; selecting upgrades to the full active pill (same box metrics, no layout shift). Sidebar household rows show `175P / 200C / 60F`.
+- **Household consolidation + autosave** — `/settings` IS the Household screen (name-left/macros-right member cards, expand-in-place, name+role edit IN the card header, everything autosaves on blur — no Save buttons). Grocery-portion UI + join-a-kitchen link removed. Macro editor is macro-first: enter P/C/F grams, **calories derived** (4P+4C+9F), phase chips = recommendation engine. Persist via `protein_anchor_mode='manual'` + `protein_ratio` (energy share); server `resolveTarget` resolves it back (backend DEPLOYED). Mirror math in `lib/macroMath.ts`.
+- **Invite/spouse flow** — public `/join?code=` (remembers code through signup via localStorage), Onboarding Create|Join tabs + case-F claim, invite page shares a join LINK, "no login" adults get "Invite to log in".
+- **Earlier in session:** master-detail sidebar shell (replaced top nav; mobile drawer), week nav + copy-week + reddit-style inline expand + drag-between-meals + multi-dish slots (addRecipe/removeRecipe backend ops, DEPLOYED), recipe filters + sources, typography tokens + Linear chrome.
+
+### OPEN ISSUE #1 — per-person grams is wrong for MIXED dishes (user's next focus)
+Per-person ingredient grams only makes sense for **separately-plated components** (turkey, chicken, rice — you literally put 200 g on each plate). It is **meaningless for anything mixed into the dish**: water, tomato sauce, onion, bell pepper, and every spice (garlic powder, cumin, salt, chili, paprika, oregano) are distributed by *cooking one batch*, not by plating — you can't portion "2 g cumin" to a person. User's rule of thumb: "big macro nutrients" (protein/starch components) portion; "anything that gets mixed in" does not.
+- **Data gap:** recipes are stored as a FLAT `recipe_ingredient` list. There is no per-ingredient "plated component vs mixed-in" attribute, and no component/sub-recipe grouping (no "curry sauce = 375 g" line — only its raw ingredients). `recipe.kind` (separable|premixed) is recipe-level; `recipe_ingredient.role` (removable|structural) is about allergen omission, neither captures separability.
+- **Design options to weigh next chat:**
+  - (a) **Per-ingredient "plated component" flag** — only flagged ingredients show per-person grams; the rest are the shared batch (already covered by grocery). Cleanest, needs a column (or reuse `role`?) + form UI + sensible default.
+  - (b) **Heuristic** — show per-person grams only for macro-significant ingredients (top-N by grams, or `role='structural'` above a threshold); roll the rest into "+ seasonings/sauce (batch)". No schema change, fuzzy.
+  - (c) **Per-person total serving weight only** — drop the ingredient decomposition; show one "≈ Xg / 1.8 servings" per person. Simplest, loses the "how much chicken" detail the user wanted.
+  - (d) **Component/sub-recipe grouping** — biggest change; lets recipes define "curry sauce", "rice", "chicken" as components with their own weights. Most correct, most work.
+- Recommendation to open with: **(a)** — a boolean like `recipe_ingredient.plated`/`portioned` (default: heuristic on = big/structural), shown per-person; everything else summarized as the shared batch. Backend is "unchanged" so a new column is a real decision (migration + grant).
+
+### OPEN ISSUE #2 — plan card expand affordance is buried (perceived regression)
+User reports "can no longer click a card to expand." **It still works functionally** (verified: title `<Link className="slot-title">` toggles `expanded`, caret flips ▸→▾, `.inline-detail` RecipeQuickView renders, hit-test lands on the link, no console errors). The regression is PERCEPTUAL: the new per-person grams block visually dominates each slot card, so the title reads as a static heading (lost affordance) and the expanded detail appears far below a wall of grams text. Fixing Issue #1 (shorter cards) likely resolves this; otherwise make the title an obvious button (chevron affordance, hover state) and/or reconsider whether the inline expand is still needed now that grams are inline.
+
+### Data hygiene notes
+- **Healthy Granola** in the pilot kitchen has only ONE ingredient ("355 ml Oats") — its other ~8 rows were dropped by the unmatched-ingredient save footgun (spawned task `task_23997932`, addressed in a separate session). Re-enter its ingredients. Oats stored in `ml` (volume) — a unit quirk, not a bug.
+- The pilot plan's big grams (e.g. 442 g turkey/lunch) reflect the real `3.0×` portion clamp (recipes too low-cal for targets) — the macro-budget widget surfaces this; not a display bug.
+- `.claude/launch.json` (preview dev-server config) is **gitignored** in the monorepo; recreate if the preview won't start (name `web`, `npm --prefix web run dev`, port 5173).
