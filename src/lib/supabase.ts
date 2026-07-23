@@ -18,3 +18,13 @@ export const supabase = createClient(url, anonKey, {
     detectSessionInUrl: true,
   },
 });
+
+// `detectSessionInUrl` fires PASSWORD_RECOVERY during client init — before any
+// route component mounts, so a subscription added later (e.g. in RecoveryPage)
+// misses it. Capture it once here, at module load, so the recovery screen can
+// tell a genuine reset-link landing from a bare persisted login (which must NOT
+// be treated as a password-reset context).
+export const passwordRecovery = { detected: false };
+supabase.auth.onAuthStateChange((event) => {
+  if (event === "PASSWORD_RECOVERY") passwordRecovery.detected = true;
+});

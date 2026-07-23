@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Login } from "./routes/Login";
+import { RecoveryPage } from "./routes/Recovery";
 import { AppShell } from "./routes/AppShell";
 import { RequireAuth, RequireKitchen, Splash } from "./routes/guards";
 
@@ -63,6 +64,8 @@ export function App() {
       <Suspense fallback={<Splash />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          {/* Public password-reset landing — catches the PASSWORD_RECOVERY link. */}
+          <Route path="/recovery" element={<RecoveryPage />} />
           {/* Public invite-link landing — stores the code, then routes by auth state. */}
           <Route path="/join" element={<JoinLinkPage />} />
 

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/AuthContext";
 
-type Mode = "signin" | "signup";
+type Mode = "signin" | "signup" | "reset";
 
 function friendly(msg: string): string {
   if (/email not confirmed/i.test(msg)) {
@@ -24,23 +24,51 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set when a sign-in fails because the account's email was never confirmed,
+  // so we can offer a one-click resend.
+  const [needsConfirm, setNeedsConfirm] = useState(false);
 
   useEffect(() => {
     if (session) navigate("/", { replace: true });
   }, [session, navigate]);
 
+  function switchMode(next: Mode) {
+    setMode(next);
+    setError(null);
+    setNotice(null);
+    setNeedsConfirm(false);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setNeedsConfirm(false);
     setBusy(true);
     try {
+      if (mode === "reset") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/recovery`,
+        });
+        // Don't reveal whether the address exists — always show the same notice.
+        if (error && !/rate limit|too many/i.test(error.message)) {
+          setError(error.message);
+          return;
+        }
+        setNotice(
+          "If an account exists for that email, a password-reset link is on its way. Check your inbox.",
+        );
+        return;
+      }
       if (mode === "signin") {
         const { error } = await supabase.auth.signInWithPassword({
           email,
           password,
         });
-        if (error) setError(friendly(error.message));
+        if (error) {
+          setError(friendly(error.message));
+          if (/email not confirmed/i.test(error.message)) setNeedsConfirm(true);
+        }
         // Success → onAuthStateChange updates session → the effect redirects.
       } else {
         const { data, error } = await supabase.auth.signUp({ email, password });
@@ -60,13 +88,35 @@ export function Login() {
     }
   }
 
+  async function resendConfirmation() {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.resend({ type: "signup", email });
+      if (error && !/rate limit|too many/i.test(error.message)) {
+        setError(error.message);
+        return;
+      }
+      setNeedsConfirm(false);
+      setNotice("Confirmation email resent. Check your inbox (and spam folder).");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const title =
+    mode === "signin"
+      ? "Sign in to your kitchen"
+      : mode === "signup"
+        ? "Create an account"
+        : "Reset your password";
+
   return (
     <div className="center">
       <form className="card" onSubmit={submit}>
         <h1>Meal Planner</h1>
-        <p className="muted">
-          {mode === "signin" ? "Sign in to your kitchen" : "Create an account"}
-        </p>
+        <p className="muted">{title}</p>
         <label>
           Email
           <input
@@ -77,34 +127,63 @@ export function Login() {
             autoComplete="email"
           />
         </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            minLength={6}
-            autoComplete={mode === "signin" ? "current-password" : "new-password"}
-          />
-        </label>
+        {mode !== "reset" && (
+          <label>
+            Password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={6}
+              autoComplete={
+                mode === "signin" ? "current-password" : "new-password"
+              }
+            />
+          </label>
+        )}
         {notice && <div className="notice">{notice}</div>}
         {error && <div className="error">{error}</div>}
+        {needsConfirm && (
+          <button
+            type="button"
+            className="link"
+            onClick={resendConfirmation}
+            disabled={busy}
+          >
+            Resend confirmation email
+          </button>
+        )}
         <button type="submit" disabled={busy}>
-          {busy ? "…" : mode === "signin" ? "Sign in" : "Sign up"}
+          {busy
+            ? "…"
+            : mode === "signin"
+              ? "Sign in"
+              : mode === "signup"
+                ? "Sign up"
+                : "Send reset link"}
         </button>
+        {mode === "signin" && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => switchMode("reset")}
+          >
+            Forgot password?
+          </button>
+        )}
         <button
           type="button"
           className="link"
-          onClick={() => {
-            setMode(mode === "signin" ? "signup" : "signin");
-            setError(null);
-            setNotice(null);
-          }}
+          onClick={() =>
+            switchMode(mode === "signup" ? "signin" : mode === "reset" ? "signin" : "signup")
+          }
         >
           {mode === "signin"
             ? "No account? Sign up"
-            : "Have an account? Sign in"}
+            : mode === "signup"
+              ? "Have an account? Sign in"
+              : "Back to sign in"}
         </button>
       </form>
     </div>
