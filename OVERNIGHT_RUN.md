@@ -36,8 +36,15 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
   left silent duplicate rows doubling grocery/macros; scalars-first left
   servings inconsistent) — both fixed before push. A true single-transaction
   fix needs an RPC (migration) — deferred as a commit-for-review enhancement.
-- ⬜ 1b. Deleting a recipe used in a plan leaves a stale slot reference (only a
-  warning today) — decide + implement graceful handling. Pure web.
+- ✅ 1b. **Deleted-recipe-in-plan handled gracefully.** Honest delete-confirm
+  message (no longer falsely promises removal from the plan); a slot pointing
+  at a deleted recipe renders a non-link "removed from library" ghost + swap
+  hint (primary + added dishes + their expand) instead of a 404 link/missing
+  grams; compositions now refresh after every plan edit (fixes a latent
+  "swapped-in recipe shows no grams until reload" bug too). Shipped `87065e3`.
+  Chose read-side graceful handling over auto-removing from the plan (safer —
+  no surprise plan/grocery mutation on delete). Review caught a missing
+  gone-guard on the addition expand block; fixed before push.
 
 ### 2. Grocery upgrades
 - ⬜ 2a. Add custom grocery items (not backed by a recipe ingredient).
@@ -54,6 +61,13 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
 - ⬜ 3c. Misc UX cleanups found along the way (non-flow-removal).
 
 ## Log (newest first)
+- **00:03 — 1b deleted-recipe-in-plan → SHIPPED `87065e3`** (prod). Honest
+  delete message + ghost "removed from library" slot rendering + compositions
+  refresh after edits. Verified: tsc/77/build green; adversarial review (1
+  low finding: addition expand guard — fixed); clean cold-load render (no
+  console errors, no false ghost tags on live recipes). Ghost path itself
+  verified by review + code (not exercised in-browser to avoid deleting a
+  real in-plan recipe).
 - **23:42 — 1a recipe-save reliability → SHIPPED `e4848f4`** (prod). insertRecipe
   compensating-delete; updateRecipe delete-then-insert w/ rollback + scalars
   last. Verified: tsc/77 tests/build green; adversarial review (2 defects found
@@ -69,3 +83,5 @@ Each shipped item lists its commit + exact revert here as it lands.
 - Edge-fn revert: redeploy the prior version from git — noted per item if used.
 - **1a** `e4848f4`: `cd web && git revert e4848f4 && git push` (reverts to the
   prior save spine `9969cbb`; no DB/schema change involved, fully safe to revert).
+- **1b** `87065e3`: `cd web && git revert 87065e3 && git push` (pure UI/read-side
+  + delete-message change; safe to revert independently of 1a).
