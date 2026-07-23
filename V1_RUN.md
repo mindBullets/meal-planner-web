@@ -21,7 +21,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | B3 | Recipe intake: qty-convention label + plausibility warn + partial-credit Verify | ✅ shipped (`3382d41`) — Verify partial-credit gated |
 | B4 | Error monitoring (Sentry client on ErrorBoundary + FnError) | ✅ shipped (`83f4a05`) — needs DSN in Vercel env to activate |
 | B5 | First-run guidance + weekly-rotation framing | ✅ shipped (`63a7b5a`) — ALL BLOCKERS DONE |
-| M1 | Transactional recipe-save RPC — apply + wire (GATED: db push) | ⬜ todo |
+| M1 | Transactional recipe-save RPC — apply + wire (GATED: db push) | 🟡 committed-for-review — branch `m1-recipe-rpc-wiring` (needs you: apply migration, then merge) |
 | M2 | Tests below pure-lib layer (data.ts, routes, contexts, functions.ts) | ⬜ todo |
 | M3 | iOS Safari input-zoom (base/form font ≥16px) | ⬜ todo |
 | M4 | Mobile nav drawer: `inert`/focus-mgmt + modal focus traps + Escape | ⬜ todo |
@@ -36,6 +36,20 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **B3** recipe intake labels/plausibility/Verify → `git revert 3382d41`
 - **B4** error monitoring (Sentry, opt-in) → `git revert 83f4a05` (also removes @sentry/react dep)
 - **B5** first-run guide + rotation framing → `git revert 63a7b5a`
+
+## 🟡 GATED — needs you: apply the transactional recipe-save RPC (M1)
+The client wiring is ready on branch **`m1-recipe-rpc-wiring`** (pushed), but it
+must NOT reach `main`/prod until the DB function exists, or every recipe-save 404s.
+Steps (in the **monorepo**, not the web repo):
+1. Review migration `supabase/migrations/20260723000000_create_recipe_rpc.sql`
+   (monorepo commit `6268dfd`) — SECURITY INVOKER, already SQL-reviewed.
+2. `supabase db push` (⚠️ a real migration — I did NOT run it).
+3. Merge `m1-recipe-rpc-wiring` → `main` (or open the PR GitHub offered). Vercel
+   redeploys; recipe saves become atomic (server-side transaction) and the
+   best-effort compensating-delete spine is gone.
+Wiring was adversarially reviewed (8 agents, **0 defects**): rpc arg names + JSON
+keys match the SQL exactly; `data as string` is safe (scalar uuid). `updateRecipe`
+is unchanged (its own atomicity is a separate minor). To abandon: delete the branch.
 
 ## ✅ Action for you: activate B4 monitoring (optional, ~5 min)
 B4 shipped **dormant** — the app has zero monitoring code until you turn it on:
@@ -86,6 +100,17 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
   "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### Tick 6 — 2026-07-23 — M1 🟡 committed-for-review (branch `m1-recipe-rpc-wiring`)
+Wired `insertRecipe` to the transactional `create_recipe_with_children` RPC,
+replacing the best-effort compensating-delete spine. **GATED** (needs `supabase db
+push`) — done on a **branch, pushed, NOT merged to main** (shipping it before the
+migration is applied would 404 every recipe save). Adversarial review (8 agents,
+find→verify) found **0 defects**: arg names + JSON element keys match the SQL
+signature exactly, `data as string` is safe (RPC RETURNS scalar uuid), behavioral
+parity with the old spine holds (`updateRecipe` left unchanged — separate concern).
+tsc + 88 tests + build green. No localhost smoke-test possible (RPC not in DB) —
+expected for a gated item. Apply steps in the GATED section above.
 
 ### Tick 5 — 2026-07-23 — B5 ✅ shipped (`63a7b5a`) — 🎉 ALL 5 BLOCKERS DONE
 First-run guide (welcome + "add your first recipe" instead of spinner-then-empty)
