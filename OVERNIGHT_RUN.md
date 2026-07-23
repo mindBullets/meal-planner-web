@@ -28,10 +28,14 @@ of the log.
 Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-for-review (needs you) · ⏭️ skipped
 
 ### 1. Recipe-save reliability
-- ⬜ 1a. Insert/update spine can orphan a `recipe` row on partial failure —
-  add client-side compensating cleanup (delete the orphan if ingredient/step
-  inserts fail). Pure web → autonomous. (True DB-transaction RPC would need a
-  migration → that variant is commit-for-review only.)
+- ✅ 1a. **Insert/update spine hardened against partial failure.** `insertRecipe`
+  compensating-deletes the recipe if a child insert fails (no orphan).
+  `updateRecipe` now delete-then-insert with rollback for BOTH child sets
+  (no dup rows), scalar fields (incl. servings) last. Shipped `e4848f4`.
+  Adversarial review caught 2 real defects in the first attempt (insert-first
+  left silent duplicate rows doubling grocery/macros; scalars-first left
+  servings inconsistent) — both fixed before push. A true single-transaction
+  fix needs an RPC (migration) — deferred as a commit-for-review enhancement.
 - ⬜ 1b. Deleting a recipe used in a plan leaves a stale slot reference (only a
   warning today) — decide + implement graceful handling. Pure web.
 
@@ -50,9 +54,18 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
 - ⬜ 3c. Misc UX cleanups found along the way (non-flow-removal).
 
 ## Log (newest first)
-_(nothing shipped yet — run just started)_
+- **23:42 — 1a recipe-save reliability → SHIPPED `e4848f4`** (prod). insertRecipe
+  compensating-delete; updateRecipe delete-then-insert w/ rollback + scalars
+  last. Verified: tsc/77 tests/build green; adversarial review (2 defects found
+  + fixed); full create→edit→delete E2E on a throwaway (no dupes, net-zero
+  data); clean cold-load console. The `useKitchen must be used within
+  KitchenProvider` console errors seen mid-work were **HMR/Fast-Refresh only**
+  (every stack had a `?t=` provider; a fresh tab cold-load = 0 errors) — NOT a
+  regression, impossible in prod (no Fast Refresh).
 
 ## Revert cheatsheet
 Each shipped item lists its commit + exact revert here as it lands.
-- Web revert: `cd web && git revert <sha> && git push` (Vercel auto-redeploys in ~1 min).
+- Web revert (general): `cd web && git revert <sha> && git push` (Vercel auto-redeploys ~1 min).
 - Edge-fn revert: redeploy the prior version from git — noted per item if used.
+- **1a** `e4848f4`: `cd web && git revert e4848f4 && git push` (reverts to the
+  prior save spine `9969cbb`; no DB/schema change involved, fully safe to revert).
