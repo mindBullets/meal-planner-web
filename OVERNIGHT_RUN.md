@@ -46,12 +46,18 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
   no surprise plan/grocery mutation on delete). Review caught a missing
   gone-guard on the addition expand block; fixed before push.
 
-### 2. Grocery upgrades
-- ⬜ 2a. Add custom grocery items (not backed by a recipe ingredient).
-- ⬜ 2b. "Check off / have it" flag instead of delete-to-remove.
-- ⬜ 2c. `mergeGroceryLists` drops purely-manual lines across plan edits — carry
-  stored keys absent from `rebuilt`. (Lives in the `edit-plan` edge fn →
-  deploying it is via cached token; assess revertibility, may commit-for-review.)
+### 2. Grocery upgrades (sequenced: edge-fn merge FIRST, then client UI)
+- ✅ 2c. **`mergeGroceryLists` now preserves custom items + "have it" checks
+  across plan edits.** Carries `checked` onto surviving lines; appends
+  `custom:true` stored lines (never recipe-derived); re-sorts. Added optional
+  `checked`/`custom` to the server GroceryLineItem type. Backend `f38cdb6`
+  (monorepo), **DEPLOYED to edit-plan** + handler liveness-verified (404 on a
+  no-plan week, zero mutation). 116 deno tests, adversarial review clean.
+  Done first + alone so prod never has a half-feature (the client produces the
+  flags next; until then this is inert — nothing sets checked/custom yet).
+- ⬜ 2a. Add custom grocery items (client UI → writes `custom:true`).
+- ⬜ 2b. "Check off / have it" flag (client UI → writes `checked`), replacing
+  delete-to-remove. Both persist via the whole-list PATCH (saveGroceryList).
 
 ### 3. Polish & smaller gaps
 - ⬜ 3a. Manual ingredient search matches `name` only — also match
@@ -61,6 +67,11 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
 - ⬜ 3c. Misc UX cleanups found along the way (non-flow-removal).
 
 ## Log (newest first)
+- **00:33 — 2c grocery-merge fix → DEPLOYED (backend `f38cdb6`)**. edit-plan now
+  preserves custom items + "have it" checks across plan edits. Verified: 116
+  deno tests (2 new); adversarial review CLEAN (0 findings); edge fn deployed;
+  authenticated handler probe → 404 on a no-plan week (boots + runs, zero data
+  mutation). Inert until the client (2a/2b) writes the flags — next iteration.
 - **00:03 — 1b deleted-recipe-in-plan → SHIPPED `87065e3`** (prod). Honest
   delete message + ghost "removed from library" slot rendering + compositions
   refresh after edits. Verified: tsc/77/build green; adversarial review (1
@@ -85,3 +96,7 @@ Each shipped item lists its commit + exact revert here as it lands.
   prior save spine `9969cbb`; no DB/schema change involved, fully safe to revert).
 - **1b** `87065e3`: `cd web && git revert 87065e3 && git push` (pure UI/read-side
   + delete-message change; safe to revert independently of 1a).
+- **2c** `f38cdb6` (MONOREPO, edge fn): revert = `cd /Users/mindbullets/Developer/meal-planner && git revert f38cdb6` THEN redeploy:
+  `supabase functions deploy edit-plan --project-ref sexsfjcstjoogaqvqlcq`. The
+  change is additive/inert until the client writes checked/custom, so reverting
+  is low-urgency; behavior for existing lines is unchanged (re-sort idempotent).
