@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
+import { useFocusTrap } from "../lib/useFocusTrap";
 import { useToast } from "../lib/ToastContext";
 import { useConfirm } from "../lib/ConfirmContext";
 import {
@@ -110,6 +111,9 @@ export function PlanPage() {
     localStorage.setItem("planRotationHintSeen", "1");
     setRotationHintSeen(true);
   }
+  // Copy-week modal: trap focus + Escape close + return focus while it's open.
+  const copyModalRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(copyModalRef, copyOpen, () => setCopyOpen(false));
 
   const nameOf = useCallback(
     (id: string) => members.find((m) => m.id === id)?.name ?? "Member",
@@ -837,7 +841,10 @@ export function PlanPage() {
           <div
             className="modal"
             role="dialog"
+            aria-modal="true"
             aria-label="Copy a week"
+            ref={copyModalRef}
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
             <h2>Copy a week into {weekLabel(weekOf)}</h2>

@@ -17,6 +17,7 @@ export function OverflowMenu(
 ) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -41,6 +42,7 @@ export function OverflowMenu(
       <button
         type="button"
         className="icon-btn"
+        ref={btnRef}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
@@ -59,6 +61,9 @@ export function OverflowMenu(
               disabled={it.disabled}
               onClick={() => {
                 setOpen(false);
+                // Return focus to the ⋯ trigger so it's the element a follow-up
+                // dialog/modal captures + returns to (menuitem is unmounting).
+                btnRef.current?.focus?.();
                 it.onSelect();
               }}
             >
