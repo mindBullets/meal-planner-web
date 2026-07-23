@@ -7,6 +7,36 @@ This file is the durable ledger: it survives session/usage-limit resets and is
 your morning review + one-command revert cheatsheet. Newest entries at the top
 of the log.
 
+## ☀️ MORNING SUMMARY (loop ended 06:2x PDT — see below)
+**Everything you agreed to is done + shipped, plus 2 after-scope items.** 7
+units of work; every code change adversarially reviewed before shipping (the
+review caught a real defect in most of them — see the log). Nothing touched
+your schema, secrets, or real data destructively; the throwaway test recipe +
+test grocery items I created were cleaned up. Every change is 1-command
+revertible (cheatsheet at the bottom).
+
+**Shipped LIVE to meals.aftline.com (web):**
+- `e4848f4` recipe-save: orphan-safe insert + non-destructive edit
+- `87065e3` deleted-recipe-in-plan handled gracefully (ghost slot + honest msg)
+- `d3e1124` grocery custom items + "have it" check-off
+- `07919a5` catalog search matches name+normalized+aliases (synonyms)
+- `7e816cd` count units for custom grocery items ("2 piece", not grams)
+
+**Deployed to Supabase edge (backend):**
+- `f38cdb6` (monorepo) edit-plan grocery merge preserves custom items + checks
+
+**⚠️ NEEDS YOU (2 gated items, NOT applied — details in "After scope" below):**
+- `6268dfd` (monorepo) transactional recipe-save RPC — review + `db push` + wire.
+- `c5aec9f` was already applied by you earlier (plated migration).
+
+**Why the loop stopped before 08:00:** hit the session limit ~01:44 (reset
+03:50); resumed ~06:22 with ~1.5h left + uncertain budget. The agreed backlog +
+high-value follow-ups were already complete, and the only work left is risky
+(generator changes to the live app) or low-value (more inline-logic tests) — not
+worth doing unattended in the early morning. Restart with `/loop` anytime.
+
+---
+
 ## Operating policy (agreed before the run)
 - **Scope, in priority order:** (1) recipe-save reliability, (2) grocery
   upgrades, (3) polish & smaller gaps. **NO AI parsing.** **NO UX-flow
@@ -83,6 +113,12 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
   overnight (UX-flow changes are the user's, per the plan).
 
 ## Log (newest first)
+- **06:2x — transactional recipe-save RPC → COMMIT-FOR-REVIEW `6268dfd`**
+  (monorepo, NOT applied). Review interrupted by the session limit (finders ran,
+  verify failed); on resume I assessed the finders' findings directly + folded
+  in the 3 actionable ones. Loop then wound down (see morning summary).
+- **~01:44 — SESSION LIMIT hit** (reset 03:50 PDT). Loop resumed ~06:22. All web
+  work was already committed+pushed; only the RPC migration was mid-flight.
 - **01:16 — count units for custom grocery items → SHIPPED `7e816cd`** (prod).
   Re-enables the Count option; "2 piece" instead of misleading grams. 80 tests
   (3 new displayQty). Review clean. After-scope #1 done.
@@ -124,12 +160,18 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
    3 unit tests (80 total). Review clean. Verified by unit tests + the proven
    persistence round-trip (browser pane was unresponsive this stretch). Also
    delivered part of follow-up #3 (test coverage).
-2. **Transactional recipe-save RPC** (commit-for-review, GATED): the proper fix
-   for the non-atomic 3-insert spine (1a is a client-side mitigation). A plpgsql
-   function wrapping insert recipe+ingredients+steps in one transaction; needs
-   db push + a client swap. Build + hand off, don't apply.
-3. **Test coverage** for tonight's shipped client logic (grocery sort / custom
-   validation / plated split) — extract pure helpers + vitest.
+2. 🟡 **Transactional recipe-save RPC → COMMIT-FOR-REVIEW `6268dfd`** (monorepo,
+   NOT applied). `create_recipe_with_children()` does recipe+ingredients+steps
+   in one transaction (SECURITY INVOKER, RLS+grants preserved). ⚠️ NEEDS YOU:
+   review + `supabase db push` + wire the client (exact snippet in the migration
+   header `supabase/migrations/20260723000000_create_recipe_rpc.sql`). I could
+   NOT run the SQL here — please test on a branch before applying. Adversarial
+   review: security lens confirmed safe; sql findings folded in (NOT-NULL
+   eligible_slots coalesce, plated nullif, search_path='').
+3. 🟡 **Test coverage** — partially done (displayQty has 3 tests). The other
+   candidates (grocery sort / addCustom validation / plan `gone()` detection)
+   live inline in components; extracting them for tests is a refactor with
+   render-risk not worth doing unattended in the early morning. Deferred.
 
 ## Revert cheatsheet
 Each shipped item lists its commit + exact revert here as it lands.
