@@ -6,7 +6,14 @@ import {
 } from "./recipeRows";
 
 function row(patch: Partial<IngredientRowInput>): IngredientRowInput {
-  return { ingredientId: null, name: "", amount: "", unit: "g", ...patch };
+  return {
+    ingredientId: null,
+    name: "",
+    amount: "",
+    unit: "g",
+    plated: true,
+    ...patch,
+  };
 }
 
 describe("rowStatus", () => {
@@ -78,6 +85,17 @@ describe("buildIngredientRows", () => {
         "vegetable broth",
       ]);
       expect(r.ingredients.map((g) => g.ingredientId)).toEqual(["id1", null]);
+    }
+  });
+
+  it("carries the plated flag through to the payload", () => {
+    const r = buildIngredientRows([
+      row({ ingredientId: "id1", name: "chicken", amount: "500", plated: true }),
+      row({ ingredientId: "id2", name: "cumin", amount: "6", plated: false }),
+    ]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.ingredients.map((g) => g.plated)).toEqual([true, false]);
     }
   });
 

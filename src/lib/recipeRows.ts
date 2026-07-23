@@ -11,6 +11,7 @@ export interface IngredientRowInput {
   name: string;
   amount: string; // raw form input
   unit: string;
+  plated: boolean; // portioned per-person vs shared batch
 }
 
 export type RowStatus =
@@ -67,6 +68,7 @@ export function buildIngredientRows(
       role: "structural",
       displayAmount: amt,
       displayUnit: r.unit,
+      plated: r.plated,
     };
   });
   return { ok: true, ingredients };

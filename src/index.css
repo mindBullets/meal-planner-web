@@ -1682,6 +1682,15 @@ a.slot-title:hover {
   color: var(--border);
 }
 
+.slot-batch {
+  margin-top: 6px;
+  line-height: 1.5;
+}
+
+.plated-toggle {
+  margin-top: 6px;
+}
+
 .badge.ok {
   color: var(--brand);
   border-color: var(--brand);

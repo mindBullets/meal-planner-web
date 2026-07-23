@@ -187,6 +187,7 @@ export interface RecipeComposition {
     qtyCanonical: number;
     unit: "g" | "ml";
     role: "structural" | "removable";
+    plated: boolean;
   }[];
 }
 
@@ -198,7 +199,9 @@ export async function listRecipeCompositions(
 ): Promise<Map<string, RecipeComposition>> {
   const { data, error } = await supabase
     .from("recipe")
-    .select("id, servings, recipe_ingredient(name, qty_canonical, unit, role)")
+    .select(
+      "id, servings, recipe_ingredient(name, qty_canonical, unit, role, plated)",
+    )
     .eq("kitchen_id", kitchenId);
   if (error) throw error;
   const byId = new Map<string, RecipeComposition>();
@@ -210,6 +213,7 @@ export async function listRecipeCompositions(
       qty_canonical: number;
       unit: "g" | "ml";
       role: "structural" | "removable";
+      plated: boolean;
     }[];
   }[]) {
     byId.set(r.id, {
@@ -219,6 +223,7 @@ export async function listRecipeCompositions(
         qtyCanonical: i.qty_canonical,
         unit: i.unit,
         role: i.role,
+        plated: i.plated,
       })),
     });
   }
@@ -392,6 +397,7 @@ export interface NewRecipeIngredient {
   role: IngredientRole;
   displayAmount: number | null;
   displayUnit: string | null;
+  plated: boolean;
 }
 
 export interface NewRecipeInput {
@@ -436,6 +442,7 @@ export async function insertRecipe(input: NewRecipeInput): Promise<string> {
         role: g.role,
         display_amount: g.displayAmount,
         display_unit: g.displayUnit,
+        plated: g.plated,
       })),
     );
     if (e2) throw e2;
@@ -489,6 +496,7 @@ export async function updateRecipe(
         role: g.role,
         display_amount: g.displayAmount,
         display_unit: g.displayUnit,
+        plated: g.plated,
       })),
     );
     if (e2) throw e2;

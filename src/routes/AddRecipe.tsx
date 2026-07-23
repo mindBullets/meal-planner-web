@@ -7,6 +7,7 @@ import { getRecipeDetail, insertRecipe, updateRecipe } from "../lib/data";
 import type { ImportDraft } from "../lib/functions";
 import { sourceInfo } from "../lib/source";
 import { buildIngredientRows, posNum, rowStatus } from "../lib/recipeRows";
+import { platedDefault } from "../lib/plated";
 import {
   IngredientPicker,
   type IngredientValue,
@@ -45,6 +46,7 @@ interface IngRow {
   pick: IngredientValue;
   amount: string;
   unit: string;
+  plated: boolean; // portioned per-person vs mixed into one shared batch
   suggestions?: Suggestion[];
   sourceText?: string; // original line from the imported recipe (validation aid)
 }
@@ -56,6 +58,7 @@ function newRow(): IngRow {
     pick: { ingredientId: null, name: "" },
     amount: "",
     unit: "g",
+    plated: true,
   };
 }
 
@@ -84,6 +87,7 @@ function rowsFromDraft(draft: ImportDraft): IngRow[] {
       },
       amount: amount ? String(amount) : "",
       unit,
+      plated: platedDefault(ing.ingredientName ?? ing.name, ing.qtyCanonicalG),
       suggestions: ing.suggestions,
       sourceText: ing.text,
     };
@@ -104,6 +108,7 @@ function rowsFromRecipe(ings: RecipeIngredient[]): IngRow[] {
     unit: ing.display_unit && ALL_UNITS.includes(ing.display_unit)
       ? ing.display_unit
       : ing.unit,
+    plated: ing.plated,
   }));
 }
 
@@ -196,6 +201,7 @@ export function AddRecipePage() {
       name: r.pick.name,
       amount: r.amount,
       unit: r.unit,
+      plated: r.plated,
     })
   );
   const matchedCount = statuses.filter((s) => s === "matched").length;
@@ -220,6 +226,7 @@ export function AddRecipePage() {
       name: r.pick.name,
       amount: r.amount,
       unit: r.unit,
+      plated: r.plated,
     })));
     if (!built.ok) return setError(built.error);
     const ingredients = built.ingredients;
@@ -436,6 +443,17 @@ export function AddRecipePage() {
                     rs.length > 1 ? rs.filter((x) => x.key !== r.key) : rs)}
               >
                 ✕
+              </button>
+            </div>
+            <div className="plated-toggle">
+              <button
+                type="button"
+                className={"btn tiny " + (r.plated ? "secondary" : "ghost")}
+                aria-pressed={r.plated}
+                onClick={() => updateRow(r.key, { plated: !r.plated })}
+                title="Plated = portioned onto each plate (protein, starch). Batch = mixed into one shared pot (sauce, water, spices) and not shown per-person."
+              >
+                {r.plated ? "🍽 Plated per-person" : "🥣 Mixed in (batch)"}
               </button>
             </div>
             {r.sourceText && (

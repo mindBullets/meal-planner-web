@@ -38,6 +38,9 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
  *  (whole-recipe qty ÷ servings) × the member's serving scale. Omitted
  *  ingredients are excluded (they're not on this person's plate); sorted
  *  biggest-first so the real components lead the spices. */
+// Per-person grams for the PLATED components only (protein, starch — the items
+// you portion onto each plate). Mixed-in batch ingredients are handled once per
+// dish by batchNames().
 function portionGrams(
   comp: RecipeComposition | undefined,
   scale: number,
@@ -46,7 +49,7 @@ function portionGrams(
   if (!comp) return [];
   const drop = new Set(omitted.map((s) => s.trim().toLowerCase()));
   return comp.ingredients
-    .filter((i) => !drop.has(i.name.trim().toLowerCase()))
+    .filter((i) => i.plated && !drop.has(i.name.trim().toLowerCase()))
     .map((i) => ({
       name: i.name,
       unit: i.unit,
@@ -54,6 +57,19 @@ function portionGrams(
     }))
     .filter((i) => i.grams >= 1)
     .sort((a, b) => b.grams - a.grams);
+}
+
+// The mixed-in ingredients (sauce, water, spices) that are cooked as one shared
+// batch and can't be split per person — shown once per dish, names only.
+function batchNames(
+  comp: RecipeComposition | undefined,
+  omitted: string[],
+): string[] {
+  if (!comp) return [];
+  const drop = new Set(omitted.map((s) => s.trim().toLowerCase()));
+  return comp.ingredients
+    .filter((i) => !i.plated && !drop.has(i.name.trim().toLowerCase()))
+    .map((i) => i.name);
 }
 
 export function PlanPage() {
@@ -477,7 +493,14 @@ export function PlanPage() {
                 const additions = entries.slice(1);
                 const empty = !primary || !primary.recipeId;
 
-                const entryBody = (s: SlotAssignment, canAddBack: boolean) => (
+                const entryBody = (s: SlotAssignment, canAddBack: boolean) => {
+                  const batch = s.recipeId
+                    ? batchNames(
+                      compositions.get(s.recipeId),
+                      s.appliedOmissions,
+                    )
+                    : [];
+                  return (
                   <>
                     <ul className="portions">
                       {s.portions.map((p) => {
@@ -512,6 +535,11 @@ export function PlanPage() {
                         );
                       })}
                     </ul>
+                    {batch.length > 0 && (
+                      <p className="slot-batch muted small">
+                        + mixed in: {batch.join(", ")}
+                      </p>
+                    )}
                     {s.appliedOmissions.length > 0 && (
                       <div className="omissions">
                         <span className="muted small">Omitted:</span>
@@ -543,7 +571,8 @@ export function PlanPage() {
                       </p>
                     ))}
                   </>
-                );
+                  );
+                };
 
                 return (
                   <div

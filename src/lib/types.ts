@@ -117,6 +117,7 @@ export interface RecipeIngredient {
   ingredient_id: string | null; // catalog link (identity for grocery/allergy)
   display_amount: number | null; // original as-written (display only)
   display_unit: string | null;
+  plated: boolean; // true = portioned per-person; false = shared batch (sauce/spices)
 }
 
 export interface RecipeStep {
