@@ -17,7 +17,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | # | Item | Status |
 |---|------|--------|
 | B1 | Self-serve account recovery (forgot-password + `/recovery` + resend-confirm) | ✅ shipped (`d53089c`) |
-| B2 | Grocery check-offs/custom items autosave (no silent in-store data loss) | ⬜ todo |
+| B2 | Grocery check-offs/custom items autosave (no silent in-store data loss) | ✅ shipped (`fd7290a`) — see caveat |
 | B3 | Recipe intake: qty-convention label + plausibility warn + partial-credit Verify | ⬜ todo |
 | B4 | Error monitoring (Sentry client on ErrorBoundary + FnError) | ⬜ todo |
 | B5 | First-run guidance + weekly-rotation framing | ⬜ todo |
@@ -32,8 +32,36 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 ## Revert cheatsheet
 _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **B1** account recovery → `git revert d53089c`
+- **B2** grocery autosave → `git revert fd7290a`
+
+## ⚠️ Open follow-ups / gated (not blockers)
+- **B2 authenticated smoke NOT run** (no localhost session — see [[localhost-smoke-session]]).
+  Shipped on tsc + 80 tests + build + 12-agent adversarial review (caught+fixed 2
+  MAJOR data bugs) + focused fix re-verification + clean code-load. **30-sec manual
+  check:** on `/plan/grocery`, tick a few items → hard-reload → they stay ticked;
+  add a custom item → reload → it persists; status shows "Saving…"→"Saved ✓".
+- **B2 part 2 deferred (gated edge-fn):** Regenerate still rebuilds `grocery_list`
+  from scratch (bypasses the server `mergeGroceryLists`) → wipes custom items +
+  checks. Shipped fix = explicit confirm warning only. Real fix = route generate-plan
+  through the merge (edge-fn change, needs deploy) — deferred to M-list / your call.
+- **B1** reset/confirmation email deliverability + set-password submit → verify vs a real inbox.
 
 ## Log (newest first)
+
+### Tick 2 — 2026-07-23 — B2 ✅ shipped (`fd7290a`)
+Grocery list now autosaves (debounced 700ms) instead of manual "Save list" —
+closes the mid-shop reload data-loss hole. **Adversarial review (12-agent) caught
+2 real MAJOR bugs in the first cut:** (1) week-switch mid-edit could write the old
+week's items into the new week (load effect didn't reset dirty; persist had no
+week guard); (2) unserialized saves — an older in-flight PATCH could land after a
+newer one and drop the latest check-offs. Fixed with a `loadedWeekRef` week-guard +
+dirty/saveState reset on load, and `savingRef`/`pendingRef` save serialization.
+A focused re-verify agent confirmed all fixes hold (no deadlock / lost-update /
+infinite-loop) + flagged a `pendingRef`-on-error nit (fixed). Kitchen/member-switch
+variants were REFUTED (AppShell remounts on kitchen change via `key`). Also: the
+Regenerate confirm now warns groceries get cleared (part-2 real fix is gated).
+tsc + 80 tests + build green; code-loads clean on localhost. **Could not run the
+authed toggle→reload smoke (no session) — see caveat above.**
 
 ### Tick 1 — 2026-07-23 — B1 ✅ shipped (`d53089c`)
 Set up loop (cron `73fa5717`, every 30m) + this ledger. Read §8/§9, auth surface.
