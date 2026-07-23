@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKitchen } from "../lib/KitchenContext";
-import { useToast } from "../lib/ToastContext";
 import { listMembers, readWeekPlan, saveGroceryList } from "../lib/data";
 import { SkeletonRows } from "../components/Skeleton";
 import { comingFridayUTC, weekLabel } from "../lib/week";
@@ -20,7 +19,6 @@ import type { GroceryLineItem } from "../lib/types";
 
 export function GroceryPage() {
   const { activeKitchenId, activeMemberId } = useKitchen();
-  const toast = useToast();
   const [searchParams] = useSearchParams();
   const weekParam = searchParams.get("week");
   const weekOf = weekParam && /^\d{4}-\d{2}-\d{2}$/.test(weekParam)
@@ -33,7 +31,9 @@ export function GroceryPage() {
   const [system, setSystem] = useState<UnitSystem>("metric");
   const [loading, setLoading] = useState(true);
   const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editAmt, setEditAmt] = useState("");
@@ -49,6 +49,11 @@ export function GroceryPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    // A fresh load starts clean: clear any leftover dirty/saveState from the week
+    // we're leaving (its edits were already flushed on the way out) so the pending
+    // autosave timer can't fire the previous list into this newly-selected week.
+    setDirty(false);
+    setSaveState("idle");
     (async () => {
       try {
         const [plan, members] = await Promise.all([
@@ -58,6 +63,7 @@ export function GroceryPage() {
         if (cancelled) return;
         setHasPlan(!!plan);
         setItems(plan?.grocery_list ?? []);
+        loadedWeekRef.current = weekOf; // these items now belong to this week
         const me = members.find((m) => m.id === activeMemberId);
         if (me) setSystem(me.unit_pref);
       } catch (e) {
@@ -149,20 +155,92 @@ export function GroceryPage() {
     setEditing(null);
   }
 
-  async function save() {
-    if (!activeKitchenId || !items) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await saveGroceryList(activeKitchenId, weekOf, items);
-      setDirty(false);
-      toast("Grocery list saved");
-    } catch (e) {
-      setError((e as Error)?.message ?? String(e));
-    } finally {
-      setSaving(false);
+  // --- Autosave: grocery edits (checks, custom items, qty) persist on their own,
+  // so a backgrounded-tab reload mid-shop can't silently drop them. Refs let the
+  // debounce timer and the unmount flush see the latest values without re-arming.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const kitchenRef = useRef(activeKitchenId);
+  kitchenRef.current = activeKitchenId;
+  // The week the currently-loaded `items` belong to — persist refuses to write
+  // while it disagrees with `weekOf` (the brief window during a week switch,
+  // before the newly-selected week's list has loaded).
+  const loadedWeekRef = useRef<string | null>(null);
+  // Serialize saves: never let two whole-array PATCHes race (an older one landing
+  // last would silently drop the newest check-offs — the exact loss B2 prevents).
+  const savingRef = useRef(false);
+  const pendingRef = useRef(false);
+
+  const persist = useCallback(async function run(): Promise<void> {
+    const kid = kitchenRef.current;
+    const writing = itemsRef.current;
+    if (!kid || !writing || loadedWeekRef.current !== weekOf) return;
+    if (savingRef.current) {
+      pendingRef.current = true; // a save is in flight — coalesce into a re-run
+      return;
     }
-  }
+    savingRef.current = true;
+    setSaveState("saving");
+    try {
+      await saveGroceryList(kid, weekOf, writing);
+      setError(null);
+    } catch (e) {
+      savingRef.current = false;
+      pendingRef.current = false; // Retry re-issues from the latest items anyway
+      setError((e as Error)?.message ?? String(e));
+      setSaveState("error");
+      return;
+    }
+    savingRef.current = false;
+    // If edits landed during the save (fresh array ≠ what we wrote, or a save was
+    // requested while busy), write again; otherwise we're settled.
+    if (pendingRef.current || itemsRef.current !== writing) {
+      pendingRef.current = false;
+      void run();
+    } else {
+      setDirty(false);
+      setSaveState("saved");
+    }
+  }, [weekOf]);
+
+  // Debounced autosave: coalesce rapid in-store check-offs into one write.
+  useEffect(() => {
+    if (!dirty) return;
+    const t = window.setTimeout(() => void persist(), 700);
+    return () => window.clearTimeout(t);
+  }, [items, dirty, persist]);
+
+  // Let the "Saved ✓" confirmation fade after a beat.
+  useEffect(() => {
+    if (saveState !== "saved") return;
+    const t = window.setTimeout(() => setSaveState("idle"), 2000);
+    return () => window.clearTimeout(t);
+  }, [saveState]);
+
+  // Flush a pending edit when leaving the page or switching weeks (fire-and-forget
+  // — the request outlives the unmount), and warn before a full-page reload/close.
+  useEffect(() => {
+    return () => {
+      if (
+        dirtyRef.current && kitchenRef.current && itemsRef.current &&
+        loadedWeekRef.current === weekOf // only flush items that belong to this week
+      ) {
+        void saveGroceryList(kitchenRef.current, weekOf, itemsRef.current);
+      }
+    };
+  }, [weekOf]);
+
+  useEffect(() => {
+    if (!dirty && saveState !== "saving") return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty, saveState]);
 
   async function copyList() {
     if (!items) return;
@@ -389,12 +467,24 @@ export function GroceryPage() {
             </div>
             {addError && <p className="error small">{addError}</p>}
 
-            {dirty && (
+            {(dirty || saveState !== "idle") && (
               <div className="savebar">
-                <span className="muted small">Unsaved changes</span>
-                <button className="btn" onClick={save} disabled={saving}>
-                  {saving ? "Saving…" : "Save list"}
-                </button>
+                {saveState === "error"
+                  ? (
+                    <>
+                      <span className="error small">
+                        Couldn't save — check your connection.
+                      </span>
+                      <button className="btn" onClick={() => void persist()}>
+                        Retry
+                      </button>
+                    </>
+                  )
+                  : (
+                    <span className="muted small" aria-live="polite">
+                      {saveState === "saved" && !dirty ? "Saved ✓" : "Saving…"}
+                    </span>
+                  )}
               </div>
             )}
           </>

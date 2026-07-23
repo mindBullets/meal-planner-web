@@ -197,7 +197,7 @@ export function PlanPage() {
     const ok = await confirm({
       title: "Regenerate plan",
       message:
-        "Regenerate this week's plan? Any manual swaps and added dishes will be replaced.",
+        "Regenerate this week's plan? Any manual swaps and added dishes will be replaced — and the grocery list is rebuilt from scratch, clearing your custom items and “have it” check-offs.",
       confirmLabel: "Regenerate",
     });
     if (!ok) return;
