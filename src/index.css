@@ -1822,3 +1822,21 @@ a.slot-title:hover {
   padding: 10px 14px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
 }
+
+/* iOS Safari zooms the viewport whenever a focused text control renders below
+   16px — which every input/select/textarea here does (body is 15px; the week +
+   filter selects are smaller). On touch / coarse-pointer devices, pin text-entry
+   controls to 16px so focusing never triggers that zoom; desktop (fine pointer)
+   keeps its compact sizing. The two selects with their own <16px size need
+   class-level overrides to beat their specificity. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .filter-bar select,
+  .week-select {
+    font-size: 16px;
+  }
+}
