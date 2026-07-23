@@ -20,7 +20,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | B2 | Grocery check-offs/custom items autosave (no silent in-store data loss) | ✅ shipped (`fd7290a`) — see caveat |
 | B3 | Recipe intake: qty-convention label + plausibility warn + partial-credit Verify | ✅ shipped (`3382d41`) — Verify partial-credit gated |
 | B4 | Error monitoring (Sentry client on ErrorBoundary + FnError) | ✅ shipped (`83f4a05`) — needs DSN in Vercel env to activate |
-| B5 | First-run guidance + weekly-rotation framing | ⬜ todo |
+| B5 | First-run guidance + weekly-rotation framing | ✅ shipped (`63a7b5a`) — ALL BLOCKERS DONE |
 | M1 | Transactional recipe-save RPC — apply + wire (GATED: db push) | ⬜ todo |
 | M2 | Tests below pure-lib layer (data.ts, routes, contexts, functions.ts) | ⬜ todo |
 | M3 | iOS Safari input-zoom (base/form font ≥16px) | ⬜ todo |
@@ -35,6 +35,7 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **B2** grocery autosave → `git revert fd7290a`
 - **B3** recipe intake labels/plausibility/Verify → `git revert 3382d41`
 - **B4** error monitoring (Sentry, opt-in) → `git revert 83f4a05` (also removes @sentry/react dep)
+- **B5** first-run guide + rotation framing → `git revert 63a7b5a`
 
 ## ✅ Action for you: activate B4 monitoring (optional, ~5 min)
 B4 shipped **dormant** — the app has zero monitoring code until you turn it on:
@@ -45,6 +46,21 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
 3. Until then: no Sentry code is even downloaded (dead-code-eliminated). Once on,
    query strings (kitchen_id/ids/?week=) are stripped before egress + console
    breadcrumbs off (privacy hardening from the review).
+
+## 🔎 Pre-existing Plan.tsx warts (surfaced during B5 review — NOT B5 regressions, candidates for a later tick)
+- **[major] Current-week generation dead-end:** if the current week's auto-generate
+  FAILS (recipes exist, error thrown), `plan` stays null → the empty state says
+  "Generate one" but the header Generate button is gated `!isCurrent` (hidden on the
+  current week) and Regenerate needs a plan → no way to retry but reload/re-nav. Add a
+  Generate/Retry affordance on the current-week `!plan` state.
+- **[minor] `allEmpty` tells past weeks to "Regenerate"** — that block has no `canEdit`
+  guard, so a read-only past week with an all-empty saved plan instructs an action
+  whose control is hidden. Gate the Regenerate wording / button on `canEdit`.
+- **[nit] Recipe-less FUTURE week** shows a working-but-pointless Generate CTA (yields
+  empty plan) instead of onboarding — inherent to gating the guide on `isCurrent`;
+  low value, self-corrects.
+- **[nit] Addition rows use `key={i}` + never-reset `expanded`** → removing a secondary
+  dish can collapse/mis-associate another's inline detail (cosmetic).
 
 ## ⚠️ Open follow-ups / gated (not blockers)
 - **B2 authenticated smoke NOT run** (no localhost session — see [[localhost-smoke-session]]).
@@ -70,6 +86,18 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
   "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### Tick 5 — 2026-07-23 — B5 ✅ shipped (`63a7b5a`) — 🎉 ALL 5 BLOCKERS DONE
+First-run guide (welcome + "add your first recipe" instead of spinner-then-empty)
++ dismissible weekly-rotation hint. Auto-generate now gated on recipes existing.
+**Paused by the user mid-flight** (cron deleted, B5 committed local-only WIP,
+nothing shipped against the pause), then **resumed on explicit request** (new cron
+`a4550b1f`). The 10-agent review's 3 findings were all fixed before shipping:
+(1) import CTA split into URL + NYT-PDF links → correct routes; (2) first-run guide
+gated to the current week (`!hasRecipes && isCurrent`); (3) rotation hint gated on
+`canEdit`. A 2-agent re-review confirmed all 3 resolved with no new B5 regression.
+tsc + 88 tests + build green; clean code-load on localhost (authed states need a
+session — not smoke-tested visually).
 
 ### Tick 4 — 2026-07-23 — B4 ✅ shipped (`83f4a05`)
 Optional client error monitoring. `lib/monitoring.ts`: `initMonitoring()` dynamically
