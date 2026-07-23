@@ -127,8 +127,12 @@ export function PlanPage() {
       return;
     }
     try {
-      const fresh = await readWeekPlan(activeKitchenId, weekOf);
+      const [fresh, comps] = await Promise.all([
+        readWeekPlan(activeKitchenId, weekOf),
+        listRecipeCompositions(activeKitchenId),
+      ]);
       setPlan(fresh);
+      setCompositions(comps);
       if (data?.result.status === "skipped") {
         setNotice(
           "This week's plan is approved, so it wasn't regenerated. Edit or unapprove to change it.",
@@ -211,7 +215,14 @@ export function PlanPage() {
       return false;
     }
     try {
-      setPlan(await readWeekPlan(activeKitchenId, weekOf));
+      {
+        const [fresh, comps] = await Promise.all([
+          readWeekPlan(activeKitchenId, weekOf),
+          listRecipeCompositions(activeKitchenId),
+        ]);
+        setPlan(fresh);
+        setCompositions(comps);
+      }
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
     } finally {
@@ -300,7 +311,14 @@ export function PlanPage() {
         weekOf,
         addDaysISO(weekOf, 7),
       );
-      setPlan(await readWeekPlan(activeKitchenId, weekOf));
+      {
+        const [fresh, comps] = await Promise.all([
+          readWeekPlan(activeKitchenId, weekOf),
+          listRecipeCompositions(activeKitchenId),
+        ]);
+        setPlan(fresh);
+        setCompositions(comps);
+      }
       toast(`Copied ${weekLabel(fromWeek)}`);
     } catch (e) {
       setError((e as Error)?.message ?? String(e));
@@ -492,6 +510,12 @@ export function PlanPage() {
                 const primary = entries[0];
                 const additions = entries.slice(1);
                 const empty = !primary || !primary.recipeId;
+                // A slot stores recipeId inline (no FK), so a deleted recipe
+                // leaves a dangling reference. compositions holds every existing
+                // recipe, so an id absent from it means the recipe is gone.
+                const gone = (id: string | null) =>
+                  !!id && !compositions.has(id);
+                const primaryGone = !empty && gone(primary!.recipeId);
 
                 const entryBody = (s: SlotAssignment, canAddBack: boolean) => {
                   const batch = s.recipeId
@@ -641,6 +665,21 @@ export function PlanPage() {
                     </div>
                     {empty
                       ? <p className="muted">Empty — a meal can be added here.</p>
+                      : primaryGone
+                      ? (
+                        <>
+                          <div className="slot-title gone">
+                            {primary!.recipeTitle}
+                            <span className="gone-tag">removed from library</span>
+                          </div>
+                          {entryBody(primary!, true)}
+                          {canEdit && (
+                            <p className="muted small">
+                              This recipe was deleted — use Swap to choose another.
+                            </p>
+                          )}
+                        </>
+                      )
                       : (
                         <>
                           <Link
@@ -676,7 +715,7 @@ export function PlanPage() {
                     {additions.map((s, i) => (
                       <div key={i} className="slot-extra">
                         <div className="slot-head">
-                          {s.recipeId
+                          {s.recipeId && !gone(s.recipeId)
                             ? (
                               <Link
                                 className="slot-title extra"
@@ -696,6 +735,11 @@ export function PlanPage() {
                             : (
                               <span className="slot-title extra">
                                 {s.recipeTitle}
+                                {s.recipeId && gone(s.recipeId) && (
+                                  <span className="gone-tag">
+                                    removed from library
+                                  </span>
+                                )}
                               </span>
                             )}
                           <div className="spacer" />
@@ -713,7 +757,8 @@ export function PlanPage() {
                           )}
                         </div>
                         {entryBody(s, false)}
-                        {expanded === `${slotKey}:${i + 1}` && s.recipeId && (
+                        {expanded === `${slotKey}:${i + 1}` && s.recipeId &&
+                          !gone(s.recipeId) && (
                           <div className="inline-detail">
                             <RecipeQuickView
                               recipeId={s.recipeId}

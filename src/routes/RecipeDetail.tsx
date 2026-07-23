@@ -138,7 +138,7 @@ export function RecipeDetailPage() {
     const inPlan = placements.length > 0
       ? ` It's in this week's plan (${
         placements.map((p) => SLOT_LABEL[p.slot]).join(", ")
-      }) and will disappear from there too.`
+      }); those slots will show it as removed until you swap in another recipe.`
       : "";
     const ok = await confirm({
       title: "Delete from library",

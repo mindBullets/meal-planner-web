@@ -1687,6 +1687,22 @@ a.slot-title:hover {
   line-height: 1.5;
 }
 
+.slot-title.gone {
+  color: var(--muted);
+}
+
+.gone-tag {
+  margin-left: 8px;
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--warn, #b45309);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 1px 7px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
 .plated-toggle {
   margin-top: 6px;
 }
