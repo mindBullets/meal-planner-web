@@ -55,9 +55,15 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
   no-plan week, zero mutation). 116 deno tests, adversarial review clean.
   Done first + alone so prod never has a half-feature (the client produces the
   flags next; until then this is inert — nothing sets checked/custom yet).
-- ⬜ 2a. Add custom grocery items (client UI → writes `custom:true`).
-- ⬜ 2b. "Check off / have it" flag (client UI → writes `checked`), replacing
-  delete-to-remove. Both persist via the whole-list PATCH (saveGroceryList).
+- ✅ 2a+2b. **Grocery client UI SHIPPED `d3e1124`** (prod). Per-row checkbox
+  ("have it" → struck, kept, sorts to bottom); ✕ removes entirely; add-item
+  form appends a `custom:true` line (shown even when the list is empty). Both
+  round-trip via saveGroceryList and survive plan edits (via 2c). Adversarial
+  review found + fixed: copyList now excludes checked items + locale-sorts;
+  display sort uses localeCompare; dropped the Count unit group (count→nominal-g
+  displayed misleadingly — weight/volume only for now, full count support is a
+  follow-up). Verified live: add custom + check + remove + save round-trips
+  through a fresh DB read; test data cleaned up (your list restored).
 
 ### 3. Polish & smaller gaps
 - ⬜ 3a. Manual ingredient search matches `name` only — also match
@@ -67,6 +73,11 @@ Legend: ⬜ todo · 🔄 in progress · ✅ shipped to prod · 🟡 committed-fo
 - ⬜ 3c. Misc UX cleanups found along the way (non-flow-removal).
 
 ## Log (newest first)
+- **00:38 — 2a+2b grocery client UI → SHIPPED `d3e1124`** (prod). Custom items +
+  check-off. Verified live (add/check/remove/save round-trip via fresh DB read;
+  data cleaned up). Adversarial review → 3 fixes (copyList excludes checked +
+  locale-sort; localeCompare display sort; dropped misleading count units).
+  Item 2 (grocery upgrades) COMPLETE.
 - **00:33 — 2c grocery-merge fix → DEPLOYED (backend `f38cdb6`)**. edit-plan now
   preserves custom items + "have it" checks across plan edits. Verified: 116
   deno tests (2 new); adversarial review CLEAN (0 findings); edge fn deployed;
@@ -96,6 +107,10 @@ Each shipped item lists its commit + exact revert here as it lands.
   prior save spine `9969cbb`; no DB/schema change involved, fully safe to revert).
 - **1b** `87065e3`: `cd web && git revert 87065e3 && git push` (pure UI/read-side
   + delete-message change; safe to revert independently of 1a).
+- **2a+2b** `d3e1124`: `cd web && git revert d3e1124 && git push` (pure client
+  UI; reverts the grocery checkbox/custom-item form. Safe; independent of 2c.
+  Note: reverting the client leaves 2c's inert edge-fn change in place, which
+  is harmless.)
 - **2c** `f38cdb6` (MONOREPO, edge fn): revert = `cd /Users/mindbullets/Developer/meal-planner && git revert f38cdb6` THEN redeploy:
   `supabase functions deploy edit-plan --project-ref sexsfjcstjoogaqvqlcq`. The
   change is additive/inert until the client writes checked/custom, so reverting
