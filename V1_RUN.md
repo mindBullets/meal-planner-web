@@ -19,7 +19,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | B1 | Self-serve account recovery (forgot-password + `/recovery` + resend-confirm) | ✅ shipped (`d53089c`) |
 | B2 | Grocery check-offs/custom items autosave (no silent in-store data loss) | ✅ shipped (`fd7290a`) — see caveat |
 | B3 | Recipe intake: qty-convention label + plausibility warn + partial-credit Verify | ✅ shipped (`3382d41`) — Verify partial-credit gated |
-| B4 | Error monitoring (Sentry client on ErrorBoundary + FnError) | ⬜ todo |
+| B4 | Error monitoring (Sentry client on ErrorBoundary + FnError) | ✅ shipped (`83f4a05`) — needs DSN in Vercel env to activate |
 | B5 | First-run guidance + weekly-rotation framing | ⬜ todo |
 | M1 | Transactional recipe-save RPC — apply + wire (GATED: db push) | ⬜ todo |
 | M2 | Tests below pure-lib layer (data.ts, routes, contexts, functions.ts) | ⬜ todo |
@@ -34,6 +34,17 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **B1** account recovery → `git revert d53089c`
 - **B2** grocery autosave → `git revert fd7290a`
 - **B3** recipe intake labels/plausibility/Verify → `git revert 3382d41`
+- **B4** error monitoring (Sentry, opt-in) → `git revert 83f4a05` (also removes @sentry/react dep)
+
+## ✅ Action for you: activate B4 monitoring (optional, ~5 min)
+B4 shipped **dormant** — the app has zero monitoring code until you turn it on:
+1. Create a free Sentry project (React) → copy its **client DSN** (a public key).
+2. In Vercel → meal-planner-web → Settings → Environment Variables, add
+   `VITE_SENTRY_DSN=<the dsn>` (Production). It's a **BUILD-TIME** var (Vite inlines
+   `VITE_*`), so **redeploy** to activate — exactly like the Supabase vars.
+3. Until then: no Sentry code is even downloaded (dead-code-eliminated). Once on,
+   query strings (kitchen_id/ids/?week=) are stripped before egress + console
+   breadcrumbs off (privacy hardening from the review).
 
 ## ⚠️ Open follow-ups / gated (not blockers)
 - **B2 authenticated smoke NOT run** (no localhost session — see [[localhost-smoke-session]]).
@@ -59,6 +70,20 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
   "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### Tick 4 — 2026-07-23 — B4 ✅ shipped (`83f4a05`)
+Optional client error monitoring. `lib/monitoring.ts`: `initMonitoring()` dynamically
+imports `@sentry/react` ONLY if `VITE_SENTRY_DSN` is set — no DSN ⇒ no-op AND Vite
+dead-code-eliminates the SDK (main bundle unchanged, verified; ~493KB lazy chunk only
+when configured). Wired ErrorBoundary.componentDidCatch + functions.ts (reports only
+status 0 / ≥5xx, never the request body). **Adversarial review (9-agent): safety/no-op
+lens found nothing (fail-safe holds); 1 real MAJOR — `sendDefaultPii:false` doesn't stop
+Sentry's default breadcrumbs/page-URL from carrying `kitchen_id=eq.<uuid>` + `?week=` +
+console output.** Fixed: strip query strings from breadcrumb + `event.request.url`, disable
+console breadcrumbs. Build-time-DSN doc footgun + init in-flight race were refuted as
+nits. typecheck + 88 tests + both builds (no-DSN eliminated / DSN chunked) green;
+no-op path smoke-tested (no console errors, no Sentry network req). **Needs a DSN in the
+Vercel build env to activate — see "Action for you" above.**
 
 ### Tick 3 — 2026-07-23 — B3 ✅ shipped (`3382d41`)
 Recipe intake: labeled the whole-recipe (ingredients) vs per-serving (macros)
