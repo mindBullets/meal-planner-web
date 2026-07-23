@@ -18,7 +18,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 |---|------|--------|
 | B1 | Self-serve account recovery (forgot-password + `/recovery` + resend-confirm) | ✅ shipped (`d53089c`) |
 | B2 | Grocery check-offs/custom items autosave (no silent in-store data loss) | ✅ shipped (`fd7290a`) — see caveat |
-| B3 | Recipe intake: qty-convention label + plausibility warn + partial-credit Verify | ⬜ todo |
+| B3 | Recipe intake: qty-convention label + plausibility warn + partial-credit Verify | ✅ shipped (`3382d41`) — Verify partial-credit gated |
 | B4 | Error monitoring (Sentry client on ErrorBoundary + FnError) | ⬜ todo |
 | B5 | First-run guidance + weekly-rotation framing | ⬜ todo |
 | M1 | Transactional recipe-save RPC — apply + wire (GATED: db push) | ⬜ todo |
@@ -33,6 +33,7 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **B1** account recovery → `git revert d53089c`
 - **B2** grocery autosave → `git revert fd7290a`
+- **B3** recipe intake labels/plausibility/Verify → `git revert 3382d41`
 
 ## ⚠️ Open follow-ups / gated (not blockers)
 - **B2 authenticated smoke NOT run** (no localhost session — see [[localhost-smoke-session]]).
@@ -45,8 +46,34 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
   checks. Shipped fix = explicit confirm warning only. Real fix = route generate-plan
   through the merge (edge-fn change, needs deploy) — deferred to M-list / your call.
 - **B1** reset/confirmation email deliverability + set-password submit → verify vs a real inbox.
+- **B3 Verify partial-credit deferred (gated, other repo):** making `verify-recipe`
+  itself verify the ingredients it CAN and return the failed ones by name is an
+  edge-fn change in the monorepo (`supabase/functions/verify-recipe`), not the web
+  repo. Web now surfaces whatever `warnings[]` the fn already returns + a clear
+  outcome explanation; the real partial-credit logic needs an edge deploy.
+- **B3 authed smoke NOT run** (no localhost session). Shipped on typecheck + 88
+  tests (8 new, incl. the partial-entry cry-wolf guard) + build + 12-agent review
+  (copy-accuracy lens cleared the "whole recipe" labels; caught+fixed the Atwater
+  false-positive) + clean code-load. **Manual check:** add a recipe with calories
+  blank → orange "planner can't size" notice; enter kcal 900 / P40 C45 F15 →
+  "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### Tick 3 — 2026-07-23 — B3 ✅ shipped (`3382d41`)
+Recipe intake: labeled the whole-recipe (ingredients) vs per-serving (macros)
+convention, warn on blank calories (planner can't size → under-serve/skip), added
+a tested `checkMacroPlausibility` (Atwater + per-serving band), and made Verify's
+result legible (plain-language outcome, you-entered-vs-USDA compare on discrepancy,
+surfaces `warnings[]`, explicit no-nutrition warning). **Adversarial review
+(12-agent) confirmed 1 real defect** (2 lenses, same root): the Atwater check
+OR-gated on "any macro filled" cried wolf on valid partial entry (blanks → 0) —
+fired on the common calories+protein-only case and transiently mid-entry. Fixed by
+requiring a COMPLETE macro set (`&&`), + a regression test. The copy-accuracy lens
+cleared the "whole recipe" labels as accurate; low-cal-band/fractional-kcal/verify-
+null findings were refuted as nits. tsc + 88 tests + build green; clean code-load.
+Verify partial-credit + failed-ingredient naming is a gated edge-fn change (other
+repo) — deferred. **Authed smoke not run (no session) — manual check above.**
 
 ### Tick 2 — 2026-07-23 — B2 ✅ shipped (`fd7290a`)
 Grocery list now autosaves (debounced 700ms) instead of manual "Save list" —
