@@ -415,3 +415,78 @@ User reports "can no longer click a card to expand." **It still works functional
 - **Healthy Granola** in the pilot kitchen has only ONE ingredient ("355 ml Oats") — its other ~8 rows were dropped by the unmatched-ingredient save footgun (spawned task `task_23997932`, addressed in a separate session). Re-enter its ingredients. Oats stored in `ml` (volume) — a unit quirk, not a bug.
 - The pilot plan's big grams (e.g. 442 g turkey/lunch) reflect the real `3.0×` portion clamp (recipes too low-cal for targets) — the macro-budget widget surfaces this; not a display bug.
 - `.claude/launch.json` (preview dev-server config) is **gitignored** in the monorepo; recreate if the preview won't start (name `web`, `npm --prefix web run dev`, port 5173).
+
+---
+
+## 8. v1-readiness audit — 2026-07-23 (read-only, 6-dimension multi-agent)
+
+**Verdict: ~70% to "share-with-other-families" v1; ~90%+ as the owner's own daily driver.** The number depends entirely on the bar. Against *"polished + robust + trustworthy enough to hand to a handful of other families as their daily driver"* it's ~70%. Against the bar it already clears — the owner's family daily-driver — it's ~90%+: **nearly every blocker below is about *other people* using it** (account recovery, onboarding a stranger, being blind to their bugs), not the core loop. The foundations are genuinely strong — this is not a fragile prototype. The gap is a tight cluster of *silent-failure* and *recovery* gaps, not missing features.
+
+**Dimension scores (/10):** Core weekly loop **7.5** · Recipes **7** · UX **7** · Data integrity **7** · Auth/household **6.5** · Production readiness **6**.
+
+### 🔴 v1 BLOCKERS (fix in this order)
+- **B1 — No self-serve account recovery.** No "Forgot password?", no `resetPasswordForEmail`/`updateUser` flow, no `/recovery` route, no resend-confirmation — while email confirmation is ON in prod on Supabase's default (spam-prone) SMTP. A forgotten password or spam-filtered confirmation email is a hard lockout with no path but the owner resetting via the Supabase dashboard. *Fix:* reset-request link on Login + `/recovery` route catching `PASSWORD_RECOVERY` + resend-confirmation action.
+- **B2 — Grocery check-offs + custom items are unsaved local state → silent data loss in the in-store moment.** `toggleChecked`/`addCustom`/qty-edits only mutate React state + a dirty flag; nothing persists until the "Save list" bar is used, with no `beforeunload`/`useBlocker` guard. Mobile browsers reload backgrounded tabs → a reload mid-shop silently discards every check + added item. Inconsistent too: *plan* edits autosave, groceries don't. Compounding: **Regenerate rebuilds `grocery_list` from scratch (bypassing `mergeGroceryLists`), silently wiping custom items + checks**, with a confirm that never mentions groceries. *Fix:* autosave grocery mutations (or nav-guard) + route generate through the merge or warn explicitly.
+- **B3 — Recipe intake silently produces wrong groceries + meaningless macros.** (1) The load-bearing "ingredient qty = WHOLE-RECIPE total, macros = PER-SERVING" convention is only half-labeled at entry, no plausibility check → a family entering per-plate amounts under-sizes the whole list ×servings (the "99 lb turkey" class, still open on the human side). (2) PDF imports always land `macros:null`; URL imports only get macros if JSON-LD carries calories → a null-macro recipe silently degrades the planner (portions scale against zero, reconciliation meaningless) with no signal, and "Verify with USDA" is all-or-nothing + reports a bare "incomplete". *Fix:* label the whole-recipe-vs-per-plate convention + plausibility warning; make Verify partial-credit + name failed ingredients; wire/guard the macro-estimation swap-point (`parseNytPdf`).
+- **B4 — Zero error monitoring.** No Sentry/PostHog/crash reporting; one `console.error` in the whole app. Robustness rests on the owner noticing breakage daily — which fails the instant other households hit edge paths. *Fix:* free-tier Sentry on `ErrorBoundary.componentDidCatch` + the `functions.ts` `FnError` path.
+- **B5 — No first-run guidance; the weekly-rotation model is never explained.** Onboarding dumps a recipe-less kitchen onto `/plan`, which auto-generates → spinner promising "matching recipes to targets" → an all-empty plan (spinner-then-nothing). And a plan shows ONE breakfast/lunch/dinner set repeated every day with nothing framing that intended rotation → a new family concludes it's broken. *Fix:* guided "add recipes first" handoff + frame the once-per-week rotation on the plan screen.
+
+### 🟡 MAJORS (next pass)
+- **Transactional recipe-save RPC** — now committed (`6268dfd`, monorepo) but still **unapplied + unwired**; live path uses the client-mitigated spine (whose `updateRecipe` step-rollback re-inserts aren't error-checked). Apply + wire, or explicitly defer.
+- **No tests below the pure-lib layer** — `data.ts` (riskiest save/edit spine), all 18 routes, 4 contexts, `functions.ts`: zero tests; no E2E.
+- **iOS Safari zooms on every input focus** (base/form font <16px) — one-line fix, degrades the whole mobile experience.
+- **Closed mobile nav drawer stays keyboard/SR-focusable off-screen** (translateX only, no `inert`/`aria-hidden`) — WCAG issue on primary nav; modals lack focus traps; drawer has no Escape/focus-mgmt.
+- **Import breadth oversold** — PDF is NYT-geometry-only and fails *silently* on other PDFs; the 11-site allowlist excludes NYT-web, AllRecipes, Serious Eats, Food Network, Bon Appétit, etc.
+- **Plated/batch toggle** on every ingredient row exposes an advanced portioning concept at equal weight to name/amount — hide behind "advanced" or explain once.
+- **No lost-update protection** — last-write-wins everywhere; two logged-in adults (a deliberate product feature) can silently clobber (one's plan swap rewrites `grocery_list` while the other saves off a stale snapshot).
+
+### 🟢 MINORS (~18, one-liners)
+- Membership-fetch failure silently misroutes an established user to `/onboarding` on a transient blip (idempotent create-kitchen makes it self-recovering).
+- No logged-in account management (change password/email, delete account/data).
+- No in-app "Join a kitchen" entry for a bare code (`/settings/join` only via `?code=` deep link).
+- `signOut` unguarded (no try/catch, no failure feedback).
+- Recipe-derived COUNT ingredients display as weight in grocery ("2 cans" → "800 g"); custom count items are handled, recipe-derived aren't.
+- Metric grocery never promotes to kg/L (imperial gets lb/cup).
+- Copy-week carries source-week checks/custom items verbatim + never stamps `last_used_at` (copied recipes invisible to cooldown).
+- Drag move/exchange = two non-atomic edit round-trips (dish can end in two slots on partial failure); primary-dish-only; desktop-only (no touch).
+- `deleteRecipe` "in plan" warning inspects only the current week; past/future plans lose the recipe silently → ghost slots later.
+- `edit-plan` stamps `last_used_at = weekOf` unconditionally → editing a past week can regress cooldown.
+- `updateRecipe` rolls back ingredients but not steps (cosmetic: failed edit can persist new steps with old ingredients).
+- Two member sub-routes (`/settings/members/:id`, `.../macros`) are unreachable dead surface (BackLinks point at a redirect).
+- Week selector reads as a styled title with no dropdown affordance; sidebar Grocery link hardwired to current week.
+- Load-bearing secondary info in muted 11–13px type sits at/below WCAG AA on light bg.
+- No security headers (CSP/HSTS/X-Frame-Options/Referrer-Policy).
+- `ErrorBoundary` renders raw `error.message` (can leak stacky text); no `window.onerror`/`unhandledrejection` catch-all.
+- Dead deploy config (`public/_redirects` is Netlify/Cloudflare syntax on a Vercel deploy); no lint stage despite `eslint-disable` comments.
+- Realized data corruption in pilot's live data (Healthy Granola: 1 of ~9 ingredients, oats in ml) from the since-fixed unmatched-row drop → one-time data-hygiene sweep, not code.
+- `IngredientPicker` header comment stale ("name only") — search now covers name+normalized+aliases.
+
+### ⏭️ CUT LIST (defer past v1 with an explicit written decision)
+Broad import-site coverage + AI macro-estimation (IF B3's qty label + partial-credit Verify land) · change-email + delete-account self-service · optimistic-concurrency/lost-update guard (single-family scale) · security headers · metric kg/L promotion + count-vs-weight grocery display · touch drag-and-drop · dead-route/`_redirects`/lint housekeeping · kitchen-scoped (vs self-scoped) writes + audit trail (intended within-family trust model).
+
+### ✅ STRONGEST (already clears the bar)
+Production-grade multi-tenancy (idempotent/race-hardened invites + claim-login; RLS deny-by-default off one security-definer keystone; column-scoped GRANTs make writing trust columns physically impossible; cross-family leakage not plausible) · well-reasoned no-transaction save/merge spines · deterministic gram-tested cores (38 generator + 25 editPlan Deno + 74 Vitest; regenerate reproducible to the gram; grocery diff-merge preserves hand-tuned qty/checks/custom across *plan* edits) · graceful degradation (deleted-recipe ghosts, defensively-defaulted jsonb) · clean CI gate + correct secrets handling + route code-splitting (1.7 MB pdfjs only on the import route).
+
+---
+
+## 9. v1 punch list + autonomous-loop runbook
+
+**Ordered backlog:** B1 → B2 → B3 → B4 → B5 (blockers, §8), then majors M-list, then minors as time permits.
+
+**Per-item process:** implement → `tsc --noEmit` + `npm test` + `npm run build` → adversarial review (a `Workflow` with find→verify lenses) → browser smoke-test on `localhost` → **push live** (web auto-deploys to meals.aftline.com) — OR **commit-for-review** for gated items. Update the ledger.
+
+**Gated items = build + commit-for-review, do NOT apply:** anything needing `supabase db push` (migrations incl. the recipe RPC), Supabase edge-function secrets, or that mutates real pilot data. (Web code + Vercel auto-deploy is revertible → safe to ship. A Sentry *client* DSN is a public key → OK to ship in web env.)
+
+**Durable state:** keep a committed ledger (e.g. `web/V1_RUN.md`) with per-item status + a one-line `git revert` per shipped change, so any fresh run continues statelessly.
+
+### ⚙️ Fixing the "doesn't restart after a session limit" problem
+- **Root cause:** the overnight run used **dynamic `/loop`** (no interval → self-pacing via `ScheduleWakeup`). That is fragile across a usage limit — the turn that would schedule the *next* wakeup can't run while limited, so the chain breaks and needs a manual restart (which is exactly what happened: it only resumed when the user re-sent `/loop`).
+- **Fix — use a FIXED-INTERVAL `/loop`:** an interval creates a recurring cron that re-fires on its own schedule, independent of any single turn. A limit window just skips a few ticks; the first tick after the reset resumes automatically. Pick an interval comfortably **longer than one work-item** (~30 min) so ticks don't overlap, and have each tick claim its item in the ledger (skip anything marked in-progress in the last 30 min) as an overlap guard.
+  - Caveat: a fixed-interval `/loop` runs only **while this terminal stays open** (it dies if you close it) and auto-expires after 7 days.
+- **For full durability** (survives closing the laptop): the cloud `/schedule` route runs in Anthropic's cloud, independent of this session. Tradeoff: a cloud agent can clone → edit → `npm test` → `git push` (Vercel auto-deploys) but **cannot** run the local browser smoke-test or deploy Supabase edge fns / `db push` — it would rely on tests + the live URL and commit-for-review the gated bits.
+
+### Ready-to-paste loop (fixed interval, local — keep the terminal open)
+```
+/loop 30m Work the v1 punch list in web/BUILD_SPEC.md §9 (blockers B1–B5 first, then majors) in priority order. Per item: implement → tsc + npm test + npm run build → adversarial review workflow → browser smoke-test on localhost → push live; gated items (migrations / edge secrets / real pilot-data mutation) → commit-for-review, do NOT apply. Maintain a committed ledger web/V1_RUN.md: per-item status + a one-line revert per shipped change. Each tick: read the ledger, pick the next unfinished item (skip any marked in-progress within 30 min), mark it in-progress, do it, update the ledger. Stop when the punch list is complete.
+```
+Before running it once, confirm scope/policy the same way as the overnight run (it will re-plan + ask). To resume after a limit, the cron re-fires on its own; if you ever need to nudge it, just re-send the same `/loop 30m …` line.
