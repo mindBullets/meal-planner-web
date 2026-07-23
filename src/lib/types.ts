@@ -190,6 +190,11 @@ export interface GroceryLineItem {
   fromRecipes: string[];
   checked?: boolean; // "have it" — struck through, kept in the list (not deleted)
   custom?: boolean; // user-added item, not derived from any recipe
+  // For custom items entered in a COUNT unit (piece/can/…): the entered count is
+  // kept for display, since count→nominal-grams can't be shown as a weight.
+  // qtyCanonical/unit remain the g/ml math source of truth.
+  displayUnit?: string;
+  displayAmount?: number;
 }
 
 export interface WeeklyPlan {

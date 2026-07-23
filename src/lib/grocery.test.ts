@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groceryLineKey } from "./grocery";
+import { displayQty, groceryLineKey } from "./grocery";
 import type { GroceryLineItem } from "./types";
 
 function line(p: Partial<GroceryLineItem>): GroceryLineItem {
@@ -38,5 +38,34 @@ describe("groceryLineKey", () => {
     const byId = groceryLineKey(line({ ingredientId: "flour" }));
     const byName = groceryLineKey(line({ ingredient: "flour", ingredientId: null }));
     expect(byId).not.toBe(byName);
+  });
+});
+
+describe("displayQty", () => {
+  it("keeps the entered count for a count-unit custom item, ignoring the toggle", () => {
+    const l = line({
+      ingredient: "Lemons",
+      qtyCanonical: 200, // nominal grams (2 × 100)
+      unit: "g",
+      custom: true,
+      displayUnit: "piece",
+      displayAmount: 2,
+    });
+    expect(displayQty(l, "metric")).toEqual({ amount: 2, unit: "piece" });
+    expect(displayQty(l, "imperial")).toEqual({ amount: 2, unit: "piece" });
+  });
+
+  it("converts a weight line to the chosen unit system", () => {
+    const l = line({ qtyCanonical: 1000, unit: "g" });
+    expect(displayQty(l, "metric")).toEqual({ amount: 1000, unit: "g" });
+    const imp = displayQty(l, "imperial");
+    expect(imp.unit).toBe("lb");
+    expect(imp.amount).toBeCloseTo(2.2046, 3);
+  });
+
+  it("ignores a stray displayUnit without a displayAmount", () => {
+    const l = line({ qtyCanonical: 500, unit: "g", displayUnit: "piece" });
+    // no displayAmount → falls back to the system conversion
+    expect(displayQty(l, "metric")).toEqual({ amount: 500, unit: "g" });
   });
 });

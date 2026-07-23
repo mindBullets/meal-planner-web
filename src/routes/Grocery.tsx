@@ -7,7 +7,7 @@ import { SkeletonRows } from "../components/Skeleton";
 import { comingFridayUTC, weekLabel } from "../lib/week";
 import { useSearchParams } from "react-router-dom";
 import {
-  convert,
+  COUNT_GROUP,
   formatAmount,
   IMPERIAL_GROUP,
   METRIC_GROUP,
@@ -15,7 +15,7 @@ import {
   type UnitSystem,
   unitLabel,
 } from "../lib/units";
-import { groceryLineKey as lineKey } from "../lib/grocery";
+import { displayQty, groceryLineKey as lineKey } from "../lib/grocery";
 import type { GroceryLineItem } from "../lib/types";
 
 export function GroceryPage() {
@@ -103,6 +103,10 @@ export function GroceryPage() {
       unit: c.unit,
       fromRecipes: [],
       custom: true,
+      // Count units can't round-trip through g/ml display — keep the count.
+      ...(COUNT_GROUP.includes(newUnit)
+        ? { displayUnit: newUnit, displayAmount: amt }
+        : {}),
     };
     // lineKey (name:normalized|unit) must stay unique — it's the row identity.
     if (items?.some((l) => lineKey(l) === lineKey(line))) {
@@ -115,13 +119,13 @@ export function GroceryPage() {
   }
 
   function startEdit(l: GroceryLineItem) {
-    const d = convert(l.qtyCanonical, l.unit, system);
+    const d = displayQty(l, system);
     setEditing(lineKey(l));
     setEditAmt(formatAmount(d.amount));
   }
 
   function commitEdit(l: GroceryLineItem) {
-    const d = convert(l.qtyCanonical, l.unit, system);
+    const d = displayQty(l, system);
     const amt = parseFloat(editAmt);
     if (Number.isFinite(amt) && amt > 0) {
       const c = toCanonical(amt, d.unit); // display unit → canonical g/ml
@@ -129,7 +133,13 @@ export function GroceryPage() {
         it
           ? it.map((x) =>
             lineKey(x) === lineKey(l)
-              ? { ...x, qtyCanonical: c.qty, unit: c.unit }
+              // For a count item keep displayUnit and update the shown count.
+              ? {
+                ...x,
+                qtyCanonical: c.qty,
+                unit: c.unit,
+                ...(l.displayUnit ? { displayAmount: amt } : {}),
+              }
               : x
           )
           : it
@@ -166,7 +176,7 @@ export function GroceryPage() {
         })
       )
       .map((l) => {
-        const d = convert(l.qtyCanonical, l.unit, system);
+        const d = displayQty(l, system);
         return `• ${l.ingredient} — ${formatAmount(d.amount)} ${unitLabel(d.unit)}`;
       })
       .join("\n");
@@ -252,7 +262,7 @@ export function GroceryPage() {
                     )
                     .map((l) => {
                       const key = lineKey(l);
-                      const d = convert(l.qtyCanonical, l.unit, system);
+                      const d = displayQty(l, system);
                       return (
                         <li
                           key={key}
@@ -364,6 +374,11 @@ export function GroceryPage() {
                 </optgroup>
                 <optgroup label="Imperial">
                   {IMPERIAL_GROUP.map((u) => (
+                    <option key={u} value={u}>{unitLabel(u)}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Count">
+                  {COUNT_GROUP.map((u) => (
                     <option key={u} value={u}>{unitLabel(u)}</option>
                   ))}
                 </optgroup>
