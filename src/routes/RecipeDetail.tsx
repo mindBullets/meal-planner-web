@@ -28,6 +28,48 @@ const ACCURACY_LABEL: Record<AccuracyStatus, string> = {
   computed: "as entered",
 };
 
+// Plain-language explanation of each Verify outcome — the raw enum ("incomplete")
+// told the user nothing about what to do next.
+const VERIFY_EXPLAIN: Record<string, string> = {
+  verified: "Your entered macros match the USDA estimate.",
+  discrepancy:
+    "Your entered macros differ from the USDA estimate below — both are kept. Edit the recipe if the USDA numbers look closer.",
+  computed: "Estimated from USDA data for the ingredients we could match.",
+  incomplete:
+    "Couldn't finish — some ingredients aren't matched to a USDA food. Edit the recipe to pick catalog matches (✓), or enter macros by hand.",
+  no_ingredients: "No ingredients to check yet — add some first.",
+};
+
+interface VerifyDetail {
+  outcome: string;
+  computed: Macros | null;
+  stated: Macros | null;
+  warnings: string[];
+}
+
+function MacroPreview({ m }: { m: Macros }) {
+  return (
+    <div className="macro-preview">
+      <div className="macro-tile">
+        <span className="macro-n">{Math.round(m.kcal)}</span>
+        <span className="macro-l">kcal</span>
+      </div>
+      <div className="macro-tile">
+        <span className="macro-n">{Math.round(m.proteinG)}g</span>
+        <span className="macro-l">protein</span>
+      </div>
+      <div className="macro-tile">
+        <span className="macro-n">{Math.round(m.carbG)}g</span>
+        <span className="macro-l">carbs</span>
+      </div>
+      <div className="macro-tile">
+        <span className="macro-n">{Math.round(m.fatG)}g</span>
+        <span className="macro-l">fat</span>
+      </div>
+    </div>
+  );
+}
+
 interface Placement {
   slot: MealSlot;
   entryIndex: number; // index among the slot's entries; 0 = the planned main
@@ -46,6 +88,7 @@ export function RecipeDetailPage() {
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [verifyDetail, setVerifyDetail] = useState<VerifyDetail | null>(null);
   const [placements, setPlacements] = useState<Placement[]>([]);
   const weekOf = comingFridayUTC();
 
@@ -87,6 +130,7 @@ export function RecipeDetailPage() {
     if (!detail) return;
     setVerifying(true);
     setVerifyMsg(null);
+    setVerifyDetail(null);
     setError(null);
     const { data, error } = await verifyRecipe(detail.recipe.id);
     if (error) {
@@ -98,8 +142,15 @@ export function RecipeDetailPage() {
       setVerifying(false);
       return;
     }
-    const outcome = data?.verification.outcome ?? "computed";
-    setVerifyMsg(`Result: ${outcome.replace("_", " ")}.`);
+    const v = data?.verification;
+    if (v) {
+      setVerifyDetail({
+        outcome: v.outcome,
+        computed: v.computed,
+        stated: v.stated,
+        warnings: data?.warnings ?? [],
+      });
+    }
     await load(); // re-read to pick up the stamped accuracy_status / computed macros
     setVerifying(false);
   }
@@ -281,32 +332,47 @@ export function RecipeDetailPage() {
           </button>
         </div>
         {nutrition
-          ? (
-            <div className="macro-preview">
-              <div className="macro-tile">
-                <span className="macro-n">{Math.round(nutrition.kcal)}</span>
-                <span className="macro-l">kcal</span>
-              </div>
-              <div className="macro-tile">
-                <span className="macro-n">{Math.round(nutrition.proteinG)}g</span>
-                <span className="macro-l">protein</span>
-              </div>
-              <div className="macro-tile">
-                <span className="macro-n">{Math.round(nutrition.carbG)}g</span>
-                <span className="macro-l">carbs</span>
-              </div>
-              <div className="macro-tile">
-                <span className="macro-n">{Math.round(nutrition.fatG)}g</span>
-                <span className="macro-l">fat</span>
-              </div>
+          ? <MacroPreview m={nutrition} />
+          : (
+            <div className="notice warn">
+              No nutrition on this recipe — the planner can't size its portions,
+              so it'll be under-served or skipped. Add macros via{" "}
+              <strong>Edit</strong>, or try <strong>Verify with USDA</strong>{" "}
+              below to estimate them.
             </div>
-          )
-          : <p className="muted small">No nutrition entered.</p>}
+          )}
         <p className="muted small">
           Per serving. "Verify" cross-checks ingredients against the USDA
           database.
         </p>
         {verifyMsg && <p className="muted small">{verifyMsg}</p>}
+        {verifyDetail && (
+          <div className="notice" style={{ marginTop: 8 }}>
+            <p style={{ marginTop: 0 }}>
+              <strong>USDA check:</strong>{" "}
+              {VERIFY_EXPLAIN[verifyDetail.outcome] ??
+                verifyDetail.outcome.replace("_", " ")}
+            </p>
+            {verifyDetail.outcome === "discrepancy" && verifyDetail.stated &&
+              verifyDetail.computed && (
+              <div className="row" style={{ gap: 20, flexWrap: "wrap" }}>
+                <div>
+                  <span className="muted small">You entered</span>
+                  <MacroPreview m={verifyDetail.stated} />
+                </div>
+                <div>
+                  <span className="muted small">USDA estimate</span>
+                  <MacroPreview m={verifyDetail.computed} />
+                </div>
+              </div>
+            )}
+            {verifyDetail.warnings.length > 0 && (
+              <ul className="bullets" style={{ marginBottom: 0 }}>
+                {verifyDetail.warnings.map((w, i) => <li key={i}>{w}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
 
       <div className="row" style={{ justifyContent: "flex-end" }}>

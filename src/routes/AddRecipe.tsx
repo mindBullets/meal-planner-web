@@ -7,6 +7,7 @@ import { getRecipeDetail, insertRecipe, updateRecipe } from "../lib/data";
 import type { ImportDraft } from "../lib/functions";
 import { sourceInfo } from "../lib/source";
 import { buildIngredientRows, posNum, rowStatus } from "../lib/recipeRows";
+import { checkMacroPlausibility } from "../lib/recipeCheck";
 import { platedDefault } from "../lib/plated";
 import {
   IngredientPicker,
@@ -207,6 +208,17 @@ export function AddRecipePage() {
   const matchedCount = statuses.filter((s) => s === "matched").length;
   const unmatchedCount = statuses.filter((s) => s === "unmatched").length;
 
+  // Nutrition plausibility (live): a blank calorie field means the planner has
+  // nothing to size portions against; present-but-off macros get a soft nudge.
+  const kcalNum = parseFloat(kcal);
+  const noMacros = !(kcalNum > 0);
+  const macroWarnings = noMacros ? [] : checkMacroPlausibility({
+    kcal: kcalNum,
+    proteinG: posNum(protein),
+    carbG: posNum(carb),
+    fatG: posNum(fat),
+  });
+
   async function save() {
     setError(null);
     if (!activeKitchenId) return;
@@ -378,8 +390,11 @@ export function AddRecipePage() {
       <section className="panel">
         <h2>Ingredients</h2>
         <p className="muted small">
-          Search the catalog and pick a match (✓) so groceries and allergies work.
-          Amounts convert to grams/millilitres automatically.
+          Enter amounts for the <strong>whole recipe</strong>
+          {parseInt(servings, 10) > 0 ? ` (all ${parseInt(servings, 10)} servings)` : ""}
+          {" "}— not per plate. The planner divides them per person automatically.
+          Search the catalog and pick a match (✓) so groceries and allergies
+          work; amounts convert to grams/millilitres.
         </p>
         {unmatchedCount > 0 && (
           <div className="notice warn">
@@ -503,7 +518,8 @@ export function AddRecipePage() {
       <section className="panel">
         <h2>Nutrition <span className="muted small">(per serving, optional)</span></h2>
         <p className="muted small">
-          Calories drive the planner's macro targets. Leave calories blank to skip.
+          Per <strong>one serving</strong> — the planner scales portions to hit
+          each person's calorie and macro targets.
         </p>
         <div className="row macros">
           <label>
@@ -527,6 +543,22 @@ export function AddRecipePage() {
               onChange={(e) => setFat(e.target.value)} />
           </label>
         </div>
+        {noMacros
+          ? (
+            <div className="notice warn">
+              No calories yet. Without them the planner can't size this recipe to
+              anyone's targets — it'll under-serve or skip it. Add at least
+              calories per serving, or use <strong>Verify with USDA</strong> on
+              the recipe afterwards to estimate them.
+            </div>
+          )
+          : macroWarnings.length > 0 && (
+            <div className="notice warn">
+              <ul className="bullets" style={{ margin: 0 }}>
+                {macroWarnings.map((w, i) => <li key={i}>{w}</li>)}
+              </ul>
+            </div>
+          )}
       </section>
 
       {error && <div className="error">{error}</div>}
