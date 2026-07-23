@@ -3,6 +3,7 @@
 // {error, messages}) are surfaced as a normalized FnError instead of an opaque throw.
 
 import { supabase } from "./supabase";
+import { captureError } from "./monitoring";
 import { addDaysISO, comingFridayUTC } from "./week";
 import type {
   ActivityLevel,
@@ -42,15 +43,25 @@ async function callFn<T>(name: string, body: object): Promise<FnResult<T>> {
       // non-JSON error body — fall through to the generic message
     }
   }
-  return {
-    data: null,
-    error: {
-      status: ctx?.status ?? 0,
-      error: (payload.error as string) ?? error.name ?? "function_error",
-      messages: (payload.messages as string[]) ?? [error.message],
-      ...payload,
-    },
+  const status = ctx?.status ?? 0;
+  const fnError: FnError = {
+    status,
+    error: (payload.error as string) ?? error.name ?? "function_error",
+    messages: (payload.messages as string[]) ?? [error.message],
+    ...payload,
   };
+  // Report only infrastructure-class failures: a network/unknown error (status 0)
+  // or a server crash (5xx). 4xx are expected client outcomes (validation, auth,
+  // not_configured) and would just be noise. No request body is attached (it may
+  // carry user data) — only the fn name, status, and the server's own messages.
+  if (status === 0 || status >= 500) {
+    captureError(new Error(`Edge function "${name}" failed (${status})`), {
+      fn: name,
+      status,
+      messages: fnError.messages,
+    });
+  }
+  return { data: null, error: fnError };
 }
 
 // ---- generated-plan shapes (generate-plan / edit-plan return `plan`) ----
