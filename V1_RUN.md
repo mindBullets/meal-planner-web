@@ -26,8 +26,8 @@ Legend: ⬜ todo · 🔄 in-progress (with claim time) · ✅ shipped to prod ·
 | M3 | iOS Safari input-zoom (base/form font ≥16px) | ✅ shipped (`1b32da7`) |
 | M4 | Mobile nav drawer: `inert`/focus-mgmt + modal focus traps + Escape | ✅ shipped (`aa4808d`) |
 | M5 | Import breadth honesty (PDF-scope msg + allowlist gaps) | ✅ shipped (`ae91ae2`) |
-| M6 | Plated/batch toggle behind "advanced" or explained once | ⬜ todo |
-| M7 | Lost-update protection (deferred per CUT LIST — confirm) | ⬜ todo |
+| M6 | Plated/batch toggle behind "advanced" or explained once | ✅ shipped (`a875097`) |
+| M7 | Lost-update protection (deferred per CUT LIST — confirm) | ⏭️ DEFERRED (v1 cut-list decision — see below; your call to override) |
 
 ## Revert cheatsheet
 _(one line per shipped change; appended as they land — all in `web/` repo)_
@@ -40,6 +40,7 @@ _(one line per shipped change; appended as they land — all in `web/` repo)_
 - **M3** iOS input-zoom (form controls ≥16px on touch) → `git revert 1b32da7`
 - **M4** drawer/modal a11y (inert + focus traps) → `git revert aa4808d`
 - **M5** import-breadth honesty (NYT-PDF guard + allowlist guidance) → `git revert ae91ae2`
+- **M6** plated toggle behind advanced disclosure → `git revert a875097`
 
 ## 🟡 GATED — needs you: apply the transactional recipe-save RPC (M1)
 The client wiring is ready on branch **`m1-recipe-rpc-wiring`** (pushed), but it
@@ -113,6 +114,36 @@ B4 shipped **dormant** — the app has zero monitoring code until you turn it on
   "don't line up" nudge; enter just kcal+protein → NO nudge.
 
 ## Log (newest first)
+
+### 🏁 PUNCH LIST COMPLETE — 2026-07-23 (tick 11)
+Everything autonomously buildable is shipped. Loop stopping (cron deleted).
+- **Shipped LIVE:** B1 B2 B3 B4 B5 (all blockers) + M2 M3 M4 M5 M6.
+- **Committed-for-review (gated, needs you):** M1 (recipe-save RPC — apply migration
+  then merge branch `m1-recipe-rpc-wiring`).
+- **Deferred (your call):** M7 (see decision below).
+
+### M7 — Lost-update protection ⏭️ DEFERRED (explicit v1 cut-list decision)
+§8's CUT LIST explicitly lists "optimistic-concurrency / lost-update guard
+(single-family scale)" as a defer-past-v1 item **with an explicit written decision**
+— this is that decision. **Deferring for v1.** Rationale: last-write-wins only
+matters when two logged-in adults edit the *same* week's plan/grocery within the
+same few-second window; at one-family scale that's rare, non-destructive-most-of-
+the-time, and B2's autosave already narrowed the grocery window. A proper fix
+(version/updated_at columns + 409-on-conflict + a merge/re-fetch UX) is a
+schema + edge-fn + client change (i.e. **gated**, like M1) and sizeable — not worth
+the v1 complexity at this scale. **To override:** say so and I'll build it
+(commit-for-review, since it needs a migration). Also note the two non-regression
+Plan.tsx warts logged above remain open (current-week generate-failure dead-end;
+`allEmpty` Regenerate copy on past weeks) as smaller future polish.
+
+### Tick 11 — 2026-07-23 — M6 ✅ shipped (`a875097`)
+Plated/mixed-in toggle was on every ingredient row at equal weight to name/amount.
+Now hidden behind a "Show plated / mixed-in options" disclosure (aria-expanded) +
+a one-line explainer on reveal. Saved value unchanged (save() reads r.plated
+regardless of visibility; edit/import preserve stored values) — pure visual-weight
+reduction. Adversarial review (5 agents): **0 defects** (no-auto-reveal is an
+acceptable §8 tradeoff; missing aria-controls a nit). tsc + 101 tests + build green;
+clean code-load. AddRecipe behind auth → not visually smoke-tested (no session).
 
 ### Tick 10 — 2026-07-23 — M5 ✅ shipped (`ae91ae2`)
 Import breadth made honest (not expanded — allowlist mirrors the gated server).
