@@ -154,6 +154,9 @@ export function AddRecipePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editLoading, setEditLoading] = useState(isEdit);
+  // Plated/mixed-in is an advanced portioning concept — hidden by default so it
+  // doesn't compete with name/amount on every row; revealed on demand.
+  const [showPlated, setShowPlated] = useState(false);
 
   // Edit mode: load the existing recipe and prefill every field.
   useEffect(() => {
@@ -396,6 +399,22 @@ export function AddRecipePage() {
           Search the catalog and pick a match (✓) so groceries and allergies
           work; amounts convert to grams/millilitres.
         </p>
+        <button
+          type="button"
+          className="link small"
+          aria-expanded={showPlated}
+          onClick={() => setShowPlated((v) => !v)}
+        >
+          {showPlated ? "Hide" : "Show"} plated / mixed-in options
+        </button>
+        {showPlated && (
+          <p className="muted small">
+            Mark each ingredient <strong>🍽 plated</strong> (portioned onto each
+            plate — protein, starch) or <strong>🥣 mixed in</strong> (cooked in one
+            shared pot — sauce, water, spices, not shown per person). Imports guess
+            this for you; most recipes need no change.
+          </p>
+        )}
         {unmatchedCount > 0 && (
           <div className="notice warn">
             {unmatchedCount === 1
@@ -460,17 +479,19 @@ export function AddRecipePage() {
                 ✕
               </button>
             </div>
-            <div className="plated-toggle">
-              <button
-                type="button"
-                className={"btn tiny " + (r.plated ? "secondary" : "ghost")}
-                aria-pressed={r.plated}
-                onClick={() => updateRow(r.key, { plated: !r.plated })}
-                title="Plated = portioned onto each plate (protein, starch). Batch = mixed into one shared pot (sauce, water, spices) and not shown per-person."
-              >
-                {r.plated ? "🍽 Plated per-person" : "🥣 Mixed in (batch)"}
-              </button>
-            </div>
+            {showPlated && (
+              <div className="plated-toggle">
+                <button
+                  type="button"
+                  className={"btn tiny " + (r.plated ? "secondary" : "ghost")}
+                  aria-pressed={r.plated}
+                  onClick={() => updateRow(r.key, { plated: !r.plated })}
+                  title="Plated = portioned onto each plate (protein, starch). Batch = mixed into one shared pot (sauce, water, spices) and not shown per-person."
+                >
+                  {r.plated ? "🍽 Plated per-person" : "🥣 Mixed in (batch)"}
+                </button>
+              </div>
+            )}
             {r.sourceText && (
               <p className="muted small source-quote">
                 This recipe calls for: <q>{r.sourceText}</q>
